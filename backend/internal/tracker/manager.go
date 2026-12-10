@@ -48,6 +48,8 @@ type Info struct {
 	StatusOptions         []TrackStatus
 	StatusMap             map[string]int
 	SupportsLibraryImport bool
+	SupportsReadingDates  bool
+	SupportsPrivateTracking bool
 	IconURL               string
 }
 
@@ -71,6 +73,8 @@ func (m *Manager) List(ctx context.Context) ([]Info, error) {
 			StatusOptions:         svc.StatusOptions(),
 			StatusMap:             svc.StatusMap(),
 			SupportsLibraryImport: svc.SupportsLibraryImport(),
+			SupportsReadingDates:  svc.SupportsReadingDates(),
+			SupportsPrivateTracking: svc.SupportsPrivateTracking(),
 			IconURL:               svc.IconURL(),
 		}
 		if acct, ok := byType[key]; ok {

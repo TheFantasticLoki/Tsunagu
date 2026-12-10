@@ -602,6 +602,9 @@ func (a *AniList) StatusMap() map[string]int {
 
 func (a *AniList) SupportsLibraryImport() bool { return true }
 
+func (a *AniList) SupportsReadingDates() bool  { return true }
+func (a *AniList) SupportsPrivateTracking() bool { return true }
+
 func statusFromAniList(s string) Status {
 	switch s {
 	case "CURRENT":

@@ -136,6 +136,8 @@ func toTracker(i tracker.Info) *model.Tracker {
 		StatusOptions:         trackStatusOptions(i.StatusOptions),
 		StatusMap:             trackerStatusMap(i.StatusMap),
 		SupportsLibraryImport: i.SupportsLibraryImport,
+		SupportsReadingDates:  i.SupportsReadingDates,
+		SupportsPrivateTracking: i.SupportsPrivateTracking,
 	}
 	if m.ScoreOptions == nil {
 		m.ScoreOptions = []string{}

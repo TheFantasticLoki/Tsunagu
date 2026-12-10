@@ -140,6 +140,14 @@ type Service interface {
 	// library list for import. Trackers that return false should not offer
 	// an import entry point in the frontend.
 	SupportsLibraryImport() bool
+
+	// SupportsReadingDates reports whether this tracker supports started/finished
+	// reading dates on tracks.
+	SupportsReadingDates() bool
+
+	// SupportsPrivateTracking reports whether this tracker supports private
+	// (hidden) tracking on tracks.
+	SupportsPrivateTracking() bool
 }
 
 type CallbackAuther interface {
