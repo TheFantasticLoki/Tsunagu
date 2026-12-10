@@ -825,6 +825,7 @@ type ComplexityRoot struct {
 		Key           func(childComplexity int) int
 		Name          func(childComplexity int) int
 		ScoreOptions  func(childComplexity int) int
+		StatusMap     func(childComplexity int) int
 		StatusOptions func(childComplexity int) int
 		Username      func(childComplexity int) int
 	}
@@ -841,6 +842,11 @@ type ComplexityRoot struct {
 		TitleRomaji   func(childComplexity int) int
 		TotalChapters func(childComplexity int) int
 		URL           func(childComplexity int) int
+	}
+
+	TrackerStatusMap struct {
+		RemoteKey func(childComplexity int) int
+		Value     func(childComplexity int) int
 	}
 
 	TriStateFilter struct {
@@ -5226,6 +5232,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Tracker.ScoreOptions(childComplexity), true
+	case "Tracker.statusMap":
+		if e.ComplexityRoot.Tracker.StatusMap == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tracker.StatusMap(childComplexity), true
 	case "Tracker.statusOptions":
 		if e.ComplexityRoot.Tracker.StatusOptions == nil {
 			break
@@ -5305,6 +5317,19 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TrackerLibraryEntry.URL(childComplexity), true
+
+	case "TrackerStatusMap.remoteKey":
+		if e.ComplexityRoot.TrackerStatusMap.RemoteKey == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TrackerStatusMap.RemoteKey(childComplexity), true
+	case "TrackerStatusMap.value":
+		if e.ComplexityRoot.TrackerStatusMap.Value == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TrackerStatusMap.Value(childComplexity), true
 
 	case "TriStateFilter.name":
 		if e.ComplexityRoot.TriStateFilter.Name == nil {
@@ -6755,6 +6780,8 @@ func (ec *executionContext) childFields_Tracker(ctx context.Context, field graph
 		return ec.fieldContext_Tracker_scoreOptions(ctx, field)
 	case "statusOptions":
 		return ec.fieldContext_Tracker_statusOptions(ctx, field)
+	case "statusMap":
+		return ec.fieldContext_Tracker_statusMap(ctx, field)
 	case "iconUrl":
 		return ec.fieldContext_Tracker_iconUrl(ctx, field)
 	}
@@ -6787,6 +6814,16 @@ func (ec *executionContext) childFields_TrackerLibraryEntry(ctx context.Context,
 		return ec.fieldContext_TrackerLibraryEntry_totalChapters(ctx, field)
 	}
 	return nil, fmt.Errorf("no field named %q was found under type TrackerLibraryEntry", field.Name)
+}
+
+func (ec *executionContext) childFields_TrackerStatusMap(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "remoteKey":
+		return ec.fieldContext_TrackerStatusMap_remoteKey(ctx, field)
+	case "value":
+		return ec.fieldContext_TrackerStatusMap_value(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TrackerStatusMap", field.Name)
 }
 
 func (ec *executionContext) childFields_UpdateSettingResult(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
@@ -25873,6 +25910,38 @@ func (ec *executionContext) fieldContext_Tracker_statusOptions(_ context.Context
 	return fc, nil
 }
 
+func (ec *executionContext) _Tracker_statusMap(ctx context.Context, field graphql.CollectedField, obj *model.Tracker) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tracker_statusMap(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.StatusMap, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []*model.TrackerStatusMap) graphql.Marshaler {
+			return ec.marshalNTrackerStatusMap2ᚕᚖtsunaguᚋbackendᚋinternalᚋapiᚋgraphᚋmodelᚐTrackerStatusMapᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Tracker_statusMap(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Tracker",
+		Field:      field,
+		IsMethod:   false,
+		IsResolver: false,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TrackerStatusMap(ctx, field)
+		},
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Tracker_iconUrl(ctx context.Context, field graphql.CollectedField, obj *model.Tracker) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -26147,6 +26216,52 @@ func (ec *executionContext) _TrackerLibraryEntry_totalChapters(ctx context.Conte
 }
 func (ec *executionContext) fieldContext_TrackerLibraryEntry_totalChapters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("TrackerLibraryEntry", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _TrackerStatusMap_remoteKey(ctx context.Context, field graphql.CollectedField, obj *model.TrackerStatusMap) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TrackerStatusMap_remoteKey(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.RemoteKey, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v string) graphql.Marshaler {
+			return ec.marshalNString2string(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TrackerStatusMap_remoteKey(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TrackerStatusMap", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
+func (ec *executionContext) _TrackerStatusMap_value(ctx context.Context, field graphql.CollectedField, obj *model.TrackerStatusMap) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TrackerStatusMap_value(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Value, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TrackerStatusMap_value(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TrackerStatusMap", field, false, false, errors.New("field of type Int does not have child fields"))
 }
 
 func (ec *executionContext) _TriStateFilter_name(ctx context.Context, field graphql.CollectedField, obj *model.TriStateFilter) (ret graphql.Marshaler) {
@@ -35761,6 +35876,11 @@ func (ec *executionContext) _Tracker(ctx context.Context, sel ast.SelectionSet, 
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
+		case "statusMap":
+			out.Values[i] = ec._Tracker_statusMap(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
 		case "iconUrl":
 			out.Values[i] = ec._Tracker_iconUrl(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
@@ -35852,6 +35972,49 @@ func (ec *executionContext) _TrackerLibraryEntry(ctx context.Context, sel ast.Se
 		case "totalChapters":
 			out.Values[i] = ec._TrackerLibraryEntry_totalChapters(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+var trackerStatusMapImplementors = []string{"TrackerStatusMap"}
+
+func (ec *executionContext) _TrackerStatusMap(ctx context.Context, sel ast.SelectionSet, obj *model.TrackerStatusMap) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, trackerStatusMapImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TrackerStatusMap")
+		case "remoteKey":
+			out.Values[i] = ec._TrackerStatusMap_remoteKey(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "value":
+			out.Values[i] = ec._TrackerStatusMap_value(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}
 		default:
@@ -38095,6 +38258,32 @@ func (ec *executionContext) marshalNTrackerLibraryEntry2ᚖtsunaguᚋbackendᚋi
 		return graphql.Null
 	}
 	return ec._TrackerLibraryEntry(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalNTrackerStatusMap2ᚕᚖtsunaguᚋbackendᚋinternalᚋapiᚋgraphᚋmodelᚐTrackerStatusMapᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.TrackerStatusMap) graphql.Marshaler {
+	ret := graphql.MarshalSliceConcurrently(ctx, len(v), 0, false, func(ctx context.Context, i int) graphql.Marshaler {
+		fc := graphql.GetFieldContext(ctx)
+		fc.Result = &v[i]
+		return ec.marshalNTrackerStatusMap2ᚖtsunaguᚋbackendᚋinternalᚋapiᚋgraphᚋmodelᚐTrackerStatusMap(ctx, sel, v[i])
+	})
+
+	for _, e := range ret {
+		if e == graphql.Null {
+			return graphql.Null
+		}
+	}
+
+	return ret
+}
+
+func (ec *executionContext) marshalNTrackerStatusMap2ᚖtsunaguᚋbackendᚋinternalᚋapiᚋgraphᚋmodelᚐTrackerStatusMap(ctx context.Context, sel ast.SelectionSet, v *model.TrackerStatusMap) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._TrackerStatusMap(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNUpdateSettingResult2ᚖtsunaguᚋbackendᚋinternalᚋapiᚋgraphᚋmodelᚐUpdateSettingResult(ctx context.Context, sel ast.SelectionSet, v *model.UpdateSettingResult) graphql.Marshaler {

@@ -57,6 +57,12 @@ var AllStatuses = []Status{
 	StatusOnHold, StatusDropped, StatusRereading,
 }
 
+type TrackStatus struct {
+	Value     int
+	Name      string
+	AnimeName string
+}
+
 type Auth struct {
 	AccessToken  string
 	RefreshToken string
@@ -125,6 +131,10 @@ type Service interface {
 	Refresh(ctx context.Context, a Auth, t Track) (Track, error)
 
 	ScoreOptions(a Auth) []string
+
+	StatusOptions() []TrackStatus
+
+	StatusMap() map[string]int
 }
 
 type CallbackAuther interface {

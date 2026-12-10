@@ -133,7 +133,8 @@ func toTracker(i tracker.Info) *model.Tracker {
 		Configured:    i.Configured,
 		IsLoggedIn:    i.IsLoggedIn,
 		ScoreOptions:  i.ScoreOptions,
-		StatusOptions: trackStatusOptions(),
+		StatusOptions: trackStatusOptions(i.StatusOptions),
+		StatusMap:     trackerStatusMap(i.StatusMap),
 	}
 	if m.ScoreOptions == nil {
 		m.ScoreOptions = []string{}
@@ -152,10 +153,21 @@ func toTracker(i tracker.Info) *model.Tracker {
 	return m
 }
 
-func trackStatusOptions() []*model.TrackStatus {
-	out := make([]*model.TrackStatus, 0, len(tracker.AllStatuses))
-	for _, s := range tracker.AllStatuses {
-		out = append(out, &model.TrackStatus{Value: int32(s), Name: s.String(), AnimeName: s.AnimeString()})
+func trackStatusOptions(opts []tracker.TrackStatus) []*model.TrackStatus {
+	out := make([]*model.TrackStatus, 0, len(opts))
+	for _, s := range opts {
+		out = append(out, &model.TrackStatus{Value: int32(s.Value), Name: s.Name, AnimeName: s.AnimeName})
+	}
+	return out
+}
+
+func trackerStatusMap(m map[string]int) []*model.TrackerStatusMap {
+	if m == nil {
+		return nil
+	}
+	out := make([]*model.TrackerStatusMap, 0, len(m))
+	for k, v := range m {
+		out = append(out, &model.TrackerStatusMap{RemoteKey: k, Value: int32(v)})
 	}
 	return out
 }

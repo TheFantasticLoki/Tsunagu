@@ -38,14 +38,16 @@ func NewManager(q *sqlcgen.Queries, anilistClientID string, mal MALConfig) *Mana
 }
 
 type Info struct {
-	Key          string
-	Name         string
-	Configured   bool
-	IsLoggedIn   bool
-	AuthURL      string
-	Username     string
-	ScoreOptions []string
-	IconURL      string
+	Key           string
+	Name          string
+	Configured    bool
+	IsLoggedIn    bool
+	AuthURL       string
+	Username      string
+	ScoreOptions  []string
+	StatusOptions []TrackStatus
+	StatusMap     map[string]int
+	IconURL       string
 }
 
 func (m *Manager) List(ctx context.Context) ([]Info, error) {
@@ -61,11 +63,13 @@ func (m *Manager) List(ctx context.Context) ([]Info, error) {
 	for _, key := range m.order {
 		svc := m.services[key]
 		info := Info{
-			Key:        key,
-			Name:       svc.Name(),
-			Configured: svc.Configured(),
-			AuthURL:    svc.AuthURL(),
-			IconURL:    svc.IconURL(),
+			Key:           key,
+			Name:          svc.Name(),
+			Configured:    svc.Configured(),
+			AuthURL:       svc.AuthURL(),
+			StatusOptions: svc.StatusOptions(),
+			StatusMap:     svc.StatusMap(),
+			IconURL:       svc.IconURL(),
 		}
 		if acct, ok := byType[key]; ok {
 			info.IsLoggedIn = true

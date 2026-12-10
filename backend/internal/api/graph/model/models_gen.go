@@ -834,15 +834,16 @@ type TrackStatus struct {
 }
 
 type Tracker struct {
-	Key           string         `json:"key"`
-	Name          string         `json:"name"`
-	Configured    bool           `json:"configured"`
-	IsLoggedIn    bool           `json:"isLoggedIn"`
-	AuthURL       *string        `json:"authUrl,omitempty"`
-	Username      *string        `json:"username,omitempty"`
-	ScoreOptions  []string       `json:"scoreOptions"`
-	StatusOptions []*TrackStatus `json:"statusOptions"`
-	IconURL       *string        `json:"iconUrl,omitempty"`
+	Key           string              `json:"key"`
+	Name          string              `json:"name"`
+	Configured    bool                `json:"configured"`
+	IsLoggedIn    bool                `json:"isLoggedIn"`
+	AuthURL       *string             `json:"authUrl,omitempty"`
+	Username      *string             `json:"username,omitempty"`
+	ScoreOptions  []string            `json:"scoreOptions"`
+	StatusOptions []*TrackStatus      `json:"statusOptions"`
+	StatusMap     []*TrackerStatusMap `json:"statusMap"`
+	IconURL       *string             `json:"iconUrl,omitempty"`
 }
 
 type TrackerLibraryEntry struct {
@@ -857,6 +858,11 @@ type TrackerLibraryEntry struct {
 	MediaType     *string `json:"mediaType,omitempty"`
 	URL           *string `json:"url,omitempty"`
 	TotalChapters *int32  `json:"totalChapters,omitempty"`
+}
+
+type TrackerStatusMap struct {
+	RemoteKey string `json:"remoteKey"`
+	Value     int32  `json:"value"`
 }
 
 type TriStateFilter struct {

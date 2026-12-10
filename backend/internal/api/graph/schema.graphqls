@@ -177,16 +177,20 @@ type Tracker {
   scoreOptions: [String!]!
 
   statusOptions: [TrackStatus!]!
+  statusMap: [TrackerStatusMap!]!
 
   iconUrl: String
 }
 
 type TrackStatus {
   value: Int!
-
   name: String!
-
   animeName: String!
+}
+
+type TrackerStatusMap {
+  remoteKey: String!
+  value: Int!
 }
 
 type TrackSearchResult {
