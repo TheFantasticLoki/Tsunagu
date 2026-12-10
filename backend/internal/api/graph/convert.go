@@ -138,6 +138,7 @@ func toTracker(i tracker.Info) *model.Tracker {
 		SupportsLibraryImport: i.SupportsLibraryImport,
 		SupportsReadingDates:  i.SupportsReadingDates,
 		SupportsPrivateTracking: i.SupportsPrivateTracking,
+		SupportedContentTypes: supportedContentTypes(i.SupportedContentTypes),
 	}
 	if m.ScoreOptions == nil {
 		m.ScoreOptions = []string{}
@@ -171,6 +172,14 @@ func trackerStatusMap(m map[string]int) []*model.TrackerStatusMap {
 	out := make([]*model.TrackerStatusMap, 0, len(m))
 	for k, v := range m {
 		out = append(out, &model.TrackerStatusMap{RemoteKey: k, Value: int32(v)})
+	}
+	return out
+}
+
+func supportedContentTypes(cts []tracker.ContentType) []string {
+	out := make([]string, 0, len(cts))
+	for _, c := range cts {
+		out = append(out, c.String())
 	}
 	return out
 }

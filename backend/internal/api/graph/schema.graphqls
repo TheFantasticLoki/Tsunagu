@@ -181,6 +181,7 @@ type Tracker {
   supportsLibraryImport: Boolean!
   supportsReadingDates: Boolean!
   supportsPrivateTracking: Boolean!
+  supportedContentTypes: [String!]!
 
   iconUrl: String
 }

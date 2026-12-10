@@ -827,6 +827,7 @@ type ComplexityRoot struct {
 		ScoreOptions            func(childComplexity int) int
 		StatusMap               func(childComplexity int) int
 		StatusOptions           func(childComplexity int) int
+		SupportedContentTypes   func(childComplexity int) int
 		SupportsLibraryImport   func(childComplexity int) int
 		SupportsPrivateTracking func(childComplexity int) int
 		SupportsReadingDates    func(childComplexity int) int
@@ -5247,6 +5248,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Tracker.StatusOptions(childComplexity), true
+	case "Tracker.supportedContentTypes":
+		if e.ComplexityRoot.Tracker.SupportedContentTypes == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tracker.SupportedContentTypes(childComplexity), true
 	case "Tracker.supportsLibraryImport":
 		if e.ComplexityRoot.Tracker.SupportsLibraryImport == nil {
 			break
@@ -6809,6 +6816,8 @@ func (ec *executionContext) childFields_Tracker(ctx context.Context, field graph
 		return ec.fieldContext_Tracker_supportsReadingDates(ctx, field)
 	case "supportsPrivateTracking":
 		return ec.fieldContext_Tracker_supportsPrivateTracking(ctx, field)
+	case "supportedContentTypes":
+		return ec.fieldContext_Tracker_supportedContentTypes(ctx, field)
 	case "iconUrl":
 		return ec.fieldContext_Tracker_iconUrl(ctx, field)
 	}
@@ -26038,6 +26047,29 @@ func (ec *executionContext) fieldContext_Tracker_supportsPrivateTracking(_ conte
 	return graphql.NewScalarFieldContext("Tracker", field, false, false, errors.New("field of type Boolean does not have child fields"))
 }
 
+func (ec *executionContext) _Tracker_supportedContentTypes(ctx context.Context, field graphql.CollectedField, obj *model.Tracker) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tracker_supportedContentTypes(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SupportedContentTypes, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalNString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Tracker_supportedContentTypes(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Tracker", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _Tracker_iconUrl(ctx context.Context, field graphql.CollectedField, obj *model.Tracker) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -35989,6 +36021,11 @@ func (ec *executionContext) _Tracker(ctx context.Context, sel ast.SelectionSet, 
 			}
 		case "supportsPrivateTracking":
 			out.Values[i] = ec._Tracker_supportsPrivateTracking(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "supportedContentTypes":
+			out.Values[i] = ec._Tracker_supportedContentTypes(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

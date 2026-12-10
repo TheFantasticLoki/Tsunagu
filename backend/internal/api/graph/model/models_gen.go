@@ -846,6 +846,7 @@ type Tracker struct {
 	SupportsLibraryImport   bool                `json:"supportsLibraryImport"`
 	SupportsReadingDates    bool                `json:"supportsReadingDates"`
 	SupportsPrivateTracking bool                `json:"supportsPrivateTracking"`
+	SupportedContentTypes   []string            `json:"supportedContentTypes"`
 	IconURL                 *string             `json:"iconUrl,omitempty"`
 }
 

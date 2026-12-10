@@ -614,6 +614,10 @@ func (m *MAL) SupportsLibraryImport() bool { return true }
 func (m *MAL) SupportsReadingDates() bool  { return true }
 func (m *MAL) SupportsPrivateTracking() bool { return true }
 
+func (m *MAL) SupportedContentTypes() []ContentType {
+	return []ContentType{ContentTypeManga, ContentTypeAnime}
+}
+
 func malStatusToCanonical(s string, rereading bool) Status {
 	switch s {
 	case "reading", "watching":

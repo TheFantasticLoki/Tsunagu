@@ -50,6 +50,7 @@ type Info struct {
 	SupportsLibraryImport bool
 	SupportsReadingDates  bool
 	SupportsPrivateTracking bool
+	SupportedContentTypes []ContentType
 	IconURL               string
 }
 
@@ -75,6 +76,7 @@ func (m *Manager) List(ctx context.Context) ([]Info, error) {
 			SupportsLibraryImport: svc.SupportsLibraryImport(),
 			SupportsReadingDates:  svc.SupportsReadingDates(),
 			SupportsPrivateTracking: svc.SupportsPrivateTracking(),
+			SupportedContentTypes: svc.SupportedContentTypes(),
 			IconURL:               svc.IconURL(),
 		}
 		if acct, ok := byType[key]; ok {
