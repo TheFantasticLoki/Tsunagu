@@ -818,16 +818,17 @@ type ComplexityRoot struct {
 	}
 
 	Tracker struct {
-		AuthURL       func(childComplexity int) int
-		Configured    func(childComplexity int) int
-		IconURL       func(childComplexity int) int
-		IsLoggedIn    func(childComplexity int) int
-		Key           func(childComplexity int) int
-		Name          func(childComplexity int) int
-		ScoreOptions  func(childComplexity int) int
-		StatusMap     func(childComplexity int) int
-		StatusOptions func(childComplexity int) int
-		Username      func(childComplexity int) int
+		AuthURL               func(childComplexity int) int
+		Configured            func(childComplexity int) int
+		IconURL               func(childComplexity int) int
+		IsLoggedIn            func(childComplexity int) int
+		Key                   func(childComplexity int) int
+		Name                  func(childComplexity int) int
+		ScoreOptions          func(childComplexity int) int
+		StatusMap             func(childComplexity int) int
+		StatusOptions         func(childComplexity int) int
+		SupportsLibraryImport func(childComplexity int) int
+		Username              func(childComplexity int) int
 	}
 
 	TrackerLibraryEntry struct {
@@ -5244,6 +5245,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Tracker.StatusOptions(childComplexity), true
+	case "Tracker.supportsLibraryImport":
+		if e.ComplexityRoot.Tracker.SupportsLibraryImport == nil {
+			break
+		}
+
+		return e.ComplexityRoot.Tracker.SupportsLibraryImport(childComplexity), true
 	case "Tracker.username":
 		if e.ComplexityRoot.Tracker.Username == nil {
 			break
@@ -6782,6 +6789,8 @@ func (ec *executionContext) childFields_Tracker(ctx context.Context, field graph
 		return ec.fieldContext_Tracker_statusOptions(ctx, field)
 	case "statusMap":
 		return ec.fieldContext_Tracker_statusMap(ctx, field)
+	case "supportsLibraryImport":
+		return ec.fieldContext_Tracker_supportsLibraryImport(ctx, field)
 	case "iconUrl":
 		return ec.fieldContext_Tracker_iconUrl(ctx, field)
 	}
@@ -25942,6 +25951,29 @@ func (ec *executionContext) fieldContext_Tracker_statusMap(_ context.Context, fi
 	return fc, nil
 }
 
+func (ec *executionContext) _Tracker_supportsLibraryImport(ctx context.Context, field graphql.CollectedField, obj *model.Tracker) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Tracker_supportsLibraryImport(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.SupportsLibraryImport, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v bool) graphql.Marshaler {
+			return ec.marshalNBoolean2bool(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Tracker_supportsLibraryImport(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("Tracker", field, false, false, errors.New("field of type Boolean does not have child fields"))
+}
+
 func (ec *executionContext) _Tracker_iconUrl(ctx context.Context, field graphql.CollectedField, obj *model.Tracker) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -35878,6 +35910,11 @@ func (ec *executionContext) _Tracker(ctx context.Context, sel ast.SelectionSet, 
 			}
 		case "statusMap":
 			out.Values[i] = ec._Tracker_statusMap(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "supportsLibraryImport":
+			out.Values[i] = ec._Tracker_supportsLibraryImport(ctx, field, obj)
 			if out.Values[i] == graphql.Null {
 				out.Invalids++
 			}

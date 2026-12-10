@@ -135,6 +135,11 @@ type Service interface {
 	StatusOptions() []TrackStatus
 
 	StatusMap() map[string]int
+
+	// SupportsLibraryImport reports whether this tracker can serve a user's
+	// library list for import. Trackers that return false should not offer
+	// an import entry point in the frontend.
+	SupportsLibraryImport() bool
 }
 
 type CallbackAuther interface {

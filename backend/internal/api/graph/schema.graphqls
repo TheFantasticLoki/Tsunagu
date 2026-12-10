@@ -178,6 +178,7 @@ type Tracker {
 
   statusOptions: [TrackStatus!]!
   statusMap: [TrackerStatusMap!]!
+  supportsLibraryImport: Boolean!
 
   iconUrl: String
 }

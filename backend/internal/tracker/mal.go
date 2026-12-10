@@ -598,6 +598,8 @@ func (m *MAL) StatusMap() map[string]int {
 	}
 }
 
+func (m *MAL) SupportsLibraryImport() bool { return true }
+
 func malStatusToCanonical(s string, rereading bool) Status {
 	switch s {
 	case "reading", "watching":

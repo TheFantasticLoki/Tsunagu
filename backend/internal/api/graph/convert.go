@@ -128,13 +128,14 @@ func proxyImageURL(absURL string) string {
 
 func toTracker(i tracker.Info) *model.Tracker {
 	m := &model.Tracker{
-		Key:           i.Key,
-		Name:          i.Name,
-		Configured:    i.Configured,
-		IsLoggedIn:    i.IsLoggedIn,
-		ScoreOptions:  i.ScoreOptions,
-		StatusOptions: trackStatusOptions(i.StatusOptions),
-		StatusMap:     trackerStatusMap(i.StatusMap),
+		Key:                   i.Key,
+		Name:                  i.Name,
+		Configured:            i.Configured,
+		IsLoggedIn:            i.IsLoggedIn,
+		ScoreOptions:          i.ScoreOptions,
+		StatusOptions:         trackStatusOptions(i.StatusOptions),
+		StatusMap:             trackerStatusMap(i.StatusMap),
+		SupportsLibraryImport: i.SupportsLibraryImport,
 	}
 	if m.ScoreOptions == nil {
 		m.ScoreOptions = []string{}
