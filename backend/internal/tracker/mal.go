@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const (
+var (
 	malAuthorize = "https://myanimelist.net/v1/oauth2/authorize"
 	malToken     = "https://myanimelist.net/v1/oauth2/token"
 	malAPI       = "https://api.myanimelist.net/v2"
@@ -304,6 +304,7 @@ type malNode struct {
 	NumEpisodes  int    `json:"num_episodes"`
 	Status       string `json:"status"`
 	MediaType    string `json:"media_type"`
+	AlternativeTitles malAltTitles `json:"alternative_titles"`
 	MyListStatus *struct {
 		Status          string  `json:"status"`
 		Score           float64 `json:"score"`
@@ -461,6 +462,12 @@ type malListResponse struct {
 	} `json:"paging"`
 }
 
+type malAltTitles struct {
+	English string `json:"english"`
+	Romaji  string `json:"romaji"`
+	Japanese string `json:"japanese"`
+}
+
 func (m *MAL) ListLibrary(ctx context.Context, a Auth, contentType string, statuses []string) ([]LibraryEntry, error) {
 	kinds := []string{"manga", "anime"}
 	switch contentType {
@@ -478,7 +485,7 @@ func (m *MAL) ListLibrary(ctx context.Context, a Auth, contentType string, statu
 	seen := make(map[string]bool)
 
 	for _, kind := range kinds {
-		fields := "id,title,main_picture,media_type,num_chapters,num_episodes,list_status{status,score,num_chapters_read,num_episodes_watched,is_rereading,start_date,finish_date}"
+		fields := "id,title,alternative_titles,main_picture,media_type,num_chapters,num_episodes,list_status{status,score,num_chapters_read,num_episodes_watched,is_rereading,start_date,finish_date}"
 
 		for _, status := range statuses {
 			offset := 0
@@ -528,11 +535,15 @@ func (m *MAL) ListLibrary(ctx context.Context, a Auth, contentType string, statu
 						progress = ls.NumEpWatched
 					}
 
+					alt := n.AlternativeTitles
+					english := strings.TrimSpace(alt.English)
+					romaji := strings.TrimSpace(alt.Romaji)
+
 					entries = append(entries, LibraryEntry{
 						RemoteID:      remoteID,
 						Title:         n.Title,
-						TitleRomaji:   n.Title,
-						TitleEnglish:  n.Title,
+						TitleRomaji:   romaji,
+						TitleEnglish:  english,
 						Status:        listStatus,
 						Progress:      progress,
 						Score:         ls.Score,
