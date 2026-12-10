@@ -558,7 +558,7 @@ func (m *MAL) ListLibrary(ctx context.Context, a Auth, contentType string, statu
 // value MAL's v2 API accepts as a status filter.
 func malAPIStatus(key, kind string) string {
 	switch key {
-	case "reading", "rereading", "rewatching":
+	case "reading", "watching", "rereading", "rewatching":
 		if kind == "anime" {
 			return "watching"
 		}
