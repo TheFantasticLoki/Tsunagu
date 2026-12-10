@@ -140,6 +140,39 @@ type Service interface {
 	// library list for import. Trackers that return false should not offer
 	// an import entry point in the frontend.
 	SupportsLibraryImport() bool
+
+	// SupportsReadingDates reports whether this tracker supports started/finished
+	// reading dates on tracks.
+	SupportsReadingDates() bool
+
+	// SupportsPrivateTracking reports whether this tracker supports private
+	// (hidden) tracking on tracks.
+	SupportsPrivateTracking() bool
+
+	// SupportedContentTypes reports the content types this tracker can serve
+	// for library import (e.g. MANGA, ANIME, NOVEL).
+	SupportedContentTypes() []ContentType
+}
+
+type ContentType int
+
+const (
+	ContentTypeManga ContentType = iota + 1
+	ContentTypeAnime
+	ContentTypeNovel
+)
+
+func (c ContentType) String() string {
+	switch c {
+	case ContentTypeManga:
+		return "MANGA"
+	case ContentTypeAnime:
+		return "ANIME"
+	case ContentTypeNovel:
+		return "NOVEL"
+	default:
+		return "Unknown"
+	}
 }
 
 type CallbackAuther interface {
