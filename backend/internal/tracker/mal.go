@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const (
+var (
 	malAuthorize = "https://myanimelist.net/v1/oauth2/authorize"
 	malToken     = "https://myanimelist.net/v1/oauth2/token"
 	malAPI       = "https://api.myanimelist.net/v2"
@@ -304,6 +304,7 @@ type malNode struct {
 	NumEpisodes  int    `json:"num_episodes"`
 	Status       string `json:"status"`
 	MediaType    string `json:"media_type"`
+	AlternativeTitles malAltTitles `json:"alternative_titles"`
 	MyListStatus *struct {
 		Status          string  `json:"status"`
 		Score           float64 `json:"score"`
@@ -443,9 +444,172 @@ func (m *MAL) ScoreOptions(a Auth) []string {
 	return out
 }
 
-func (m *MAL) ListLibrary(ctx context.Context, a Auth, contentType string, statuses []string) ([]LibraryEntry, error) {
-	return nil, fmt.Errorf("library list not implemented for MyAnimeList yet")
+type malListResponse struct {
+	Data []struct {
+		Node       malNode `json:"node"`
+		ListStatus struct {
+			Status          string  `json:"status"`
+			Score           float64 `json:"score"`
+			NumChaptersRead float64 `json:"num_chapters_read"`
+			NumEpWatched    float64 `json:"num_episodes_watched"`
+			IsRereading     bool    `json:"is_rereading"`
+			StartDate       string  `json:"start_date"`
+			FinishDate      string  `json:"finish_date"`
+		} `json:"list_status"`
+	} `json:"data"`
+	Paging struct {
+		Next string `json:"next"`
+	} `json:"paging"`
 }
+
+type malAltTitles struct {
+	English string `json:"english"`
+	Romaji  string `json:"romaji"`
+	Japanese string `json:"japanese"`
+}
+
+func (m *MAL) ListLibrary(ctx context.Context, a Auth, contentType string, statuses []string) ([]LibraryEntry, error) {
+	kinds := []string{"manga", "anime"}
+	switch contentType {
+	case "anime":
+		kinds = []string{"anime"}
+	case "manga", "novel":
+		kinds = []string{"manga"}
+	}
+
+	if len(statuses) == 0 {
+		statuses = []string{""}
+	}
+
+	var entries []LibraryEntry
+	seen := make(map[string]bool)
+
+	for _, kind := range kinds {
+		fields := "id,title,alternative_titles,main_picture,media_type,num_chapters,num_episodes,list_status{status,score,num_chapters_read,num_episodes_watched,is_rereading,start_date,finish_date}"
+
+		for _, status := range statuses {
+			offset := 0
+			const limit = 100
+			const maxOffset = 10000
+
+			for offset <= maxOffset {
+				p := fmt.Sprintf("/users/@me/%slist?fields=%s&limit=%d&offset=%d",
+					kind, url.QueryEscape(fields), limit, offset)
+				if status != "" {
+					p += "&status=" + url.QueryEscape(malAPIStatus(status, kind))
+				}
+
+				var out malListResponse
+				if err := m.get(ctx, a.AccessToken, p, &out); err != nil {
+					return nil, err
+				}
+
+				for _, d := range out.Data {
+					n := d.Node
+					ls := d.ListStatus
+
+					remoteID := malJoinID(kind, strconv.Itoa(n.ID))
+					if seen[remoteID] {
+						continue
+					}
+					seen[remoteID] = true
+
+					if contentType == "novel" && !strings.Contains(n.MediaType, "novel") {
+						continue
+					}
+
+					totalCount := n.NumChapters
+					mediaType := "MANGA"
+					if kind == "anime" {
+						totalCount = n.NumEpisodes
+						mediaType = "ANIME"
+					}
+
+					listStatus := ls.Status
+					if listStatus == "" {
+						listStatus = n.Status
+					}
+
+					progress := ls.NumChaptersRead
+					if kind == "anime" {
+						progress = ls.NumEpWatched
+					}
+
+					alt := n.AlternativeTitles
+					english := strings.TrimSpace(alt.English)
+					romaji := strings.TrimSpace(alt.Romaji)
+
+					entries = append(entries, LibraryEntry{
+						RemoteID:      remoteID,
+						Title:         n.Title,
+						TitleRomaji:   romaji,
+						TitleEnglish:  english,
+						Status:        listStatus,
+						Progress:      progress,
+						Score:         ls.Score,
+						CoverURL:      firstNonEmpty(n.MainPic.Large, n.MainPic.Medium),
+						MediaType:     mediaType,
+						URL:           fmt.Sprintf("https://myanimelist.net/%s/%d", kind, n.ID),
+						TotalChapters: totalCount,
+					})
+				}
+
+				if out.Paging.Next == "" {
+					break
+				}
+				offset += limit
+			}
+		}
+	}
+
+	return entries, nil
+}
+
+// malAPIStatus maps a canonical status key (e.g. "reading", "rereading") to a
+// value MAL's v2 API accepts as a status filter.
+func malAPIStatus(key, kind string) string {
+	switch key {
+	case "reading", "watching", "rereading", "rewatching":
+		if kind == "anime" {
+			return "watching"
+		}
+		return "reading"
+	case "plan_to_read", "plan_to_watch":
+		if kind == "anime" {
+			return "plan_to_watch"
+		}
+		return "plan_to_read"
+	default:
+		return key
+	}
+}
+
+func (m *MAL) StatusOptions() []TrackStatus {
+	return []TrackStatus{
+		{Value: int(StatusReading), Name: "Reading", AnimeName: "Watching"},
+		{Value: int(StatusPlanToRead), Name: "Plan to read", AnimeName: "Plan to watch"},
+		{Value: int(StatusCompleted), Name: "Completed", AnimeName: "Completed"},
+		{Value: int(StatusOnHold), Name: "On hold", AnimeName: "On hold"},
+		{Value: int(StatusDropped), Name: "Dropped", AnimeName: "Dropped"},
+		{Value: int(StatusRereading), Name: "Rereading", AnimeName: "Rewatching"},
+	}
+}
+
+func (m *MAL) StatusMap() map[string]int {
+	return map[string]int{
+		"reading":     int(StatusReading),
+		"watching":    int(StatusReading),
+		"plan_to_read": int(StatusPlanToRead),
+		"plan_to_watch": int(StatusPlanToRead),
+		"completed":   int(StatusCompleted),
+		"on_hold":     int(StatusOnHold),
+		"dropped":     int(StatusDropped),
+		"rereading":   int(StatusRereading),
+		"rewatching":  int(StatusRereading),
+	}
+}
+
+func (m *MAL) SupportsLibraryImport() bool { return true }
 
 func malStatusToCanonical(s string, rereading bool) Status {
 	switch s {

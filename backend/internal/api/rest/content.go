@@ -27,12 +27,22 @@ import (
 	"tsunagu/backend/internal/sandbox"
 	sandboxv1 "tsunagu/backend/internal/sandbox/gen/sandbox/v1"
 	"tsunagu/backend/internal/streamresolve"
+	"tsunagu/backend/internal/titles"
 )
 
 type ContentHandler struct {
 	Q  *sqlcgen.Queries
 	Sc *sandbox.SupervisedClient
 	Sr *streamresolve.Resolver
+	// Serving picks which of a title's sources serves a chapter, falling back when one can't.
+	Serving *titles.Serving
+}
+
+func (h *ContentHandler) serving() *titles.Serving {
+	if h.Serving == nil {
+		return titles.NewServing(h.Q)
+	}
+	return h.Serving
 }
 
 func (h *ContentHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -160,6 +170,10 @@ func (h *ContentHandler) servePage(w http.ResponseWriter, r *http.Request, chapt
 
 	rows, err := h.Q.ListMangaPages(ctx, chapterID)
 	if err == nil {
+		// A downloaded chapter is read from disk, but the next one may not be downloaded.
+		if len(rows) > 0 && pageNumber+readAhead > len(rows) {
+			go h.warmNextChapter(chapterID, pageNumber+readAhead-len(rows))
+		}
 		for _, row := range rows {
 			if int(row.PageNumber) != pageNumber || !row.LocalPath.Valid || row.LocalPath.String == "" {
 				continue
@@ -178,12 +192,10 @@ func (h *ContentHandler) servePage(w http.ResponseWriter, r *http.Request, chapt
 		}
 	}
 
-	dctx, err := h.Q.GetChapterDownloadContext(ctx, chapterID)
-	if err != nil {
+	if ct, err := h.Q.GetChapterContentType(ctx, chapterID); err != nil {
 		http.Error(w, "chapter not found", http.StatusNotFound)
 		return
-	}
-	if dctx.ContentType != "manga" {
+	} else if ct != "manga" {
 		http.Error(w, "page content only supports manga chapters", http.StatusBadRequest)
 		return
 	}
@@ -194,7 +206,13 @@ func (h *ContentHandler) servePage(w http.ResponseWriter, r *http.Request, chapt
 		return
 	}
 
-	urls, err := client.GetPageURLs(ctx, dctx.ExtensionPackageName, dctx.SourceEntryID, dctx.SourceChapterID)
+	urls, dctx, err := titles.Try(ctx, h.serving(), chapterID, func(f titles.Fetch) ([]string, error) {
+		return client.GetPageURLs(ctx, f.ExtensionPackageName, f.SourceEntryID, f.SourceChapterID)
+	})
+	if errors.Is(err, titles.ErrNoSource) {
+		http.Error(w, "chapter not found", http.StatusNotFound)
+		return
+	}
 	if err != nil {
 		http.Error(w, "fetching page list failed", http.StatusBadGateway)
 		return
@@ -210,11 +228,12 @@ func (h *ContentHandler) servePage(w http.ResponseWriter, r *http.Request, chapt
 		return
 	}
 
-	if end := pageNumber + 3; pageNumber < len(urls) {
-		if end > len(urls) {
-			end = len(urls)
-		}
-		prefetchMangaImages(client, dctx.ExtensionPackageName, urls[pageNumber:end])
+	// Read ahead: the next pages, and past the last one the next chapter's first pages, so turning
+	// into the next chapter doesn't wait on the source for its page list and first image.
+	end := pageNumber + readAhead
+	prefetchMangaImages(client, dctx.ExtensionPackageName, urls[pageNumber:min(end, len(urls))])
+	if end > len(urls) {
+		go h.warmNextChapter(chapterID, end-len(urls))
 	}
 
 	if ct == "" {
@@ -226,41 +245,54 @@ func (h *ContentHandler) servePage(w http.ResponseWriter, r *http.Request, chapt
 	_, _ = w.Write(data)
 }
 
-func (h *ContentHandler) prefetchChapter(w http.ResponseWriter, r *http.Request, chapterID int64) {
-	if rows, err := h.Q.ListMangaPages(r.Context(), chapterID); err == nil {
+// prefetchChapter warms a chapter's page list and first pages in the background, for a client that
+// knows which chapter comes next.
+func (h *ContentHandler) prefetchChapter(w http.ResponseWriter, _ *http.Request, chapterID int64) {
+	go h.warmChapter(chapterID, chapterPrefetchPages)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// readAhead is how many pages past the one being read are fetched ahead of the reader.
+const readAhead = 3
+
+// chapterPrefetchPages is how many of a chapter's first pages the prefetch endpoint warms.
+const chapterPrefetchPages = 6
+
+// warmNextChapter warms the first pages of the chapter after chapterID, as the reader nears its end.
+func (h *ContentHandler) warmNextChapter(chapterID int64, pages int) {
+	next, err := h.Q.GetNextChapterID(context.Background(), chapterID)
+	if err != nil {
+		return
+	}
+	h.warmChapter(next, pages)
+}
+
+// warmChapter fetches a manga chapter's page list and its first pages into the page cache, so opening it
+// doesn't wait on the source. Downloaded chapters are read from disk and need nothing.
+func (h *ContentHandler) warmChapter(chapterID int64, pages int) {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	if rows, err := h.Q.ListMangaPages(ctx, chapterID); err == nil {
 		for _, row := range rows {
 			if row.LocalPath.Valid && row.LocalPath.String != "" {
-				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 		}
 	}
-
-	dctx, err := h.Q.GetChapterDownloadContext(r.Context(), chapterID)
-	if err != nil || dctx.ContentType != "manga" {
-		w.WriteHeader(http.StatusNoContent)
+	if ct, err := h.Q.GetChapterContentType(ctx, chapterID); err != nil || ct != "manga" {
 		return
 	}
-	client, err := h.Sc.Ensure(r.Context())
+	client, err := h.Sc.Ensure(ctx)
 	if err != nil {
-		w.WriteHeader(http.StatusNoContent)
 		return
 	}
-
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
-		defer cancel()
-		urls, err := client.GetPageURLs(ctx, dctx.ExtensionPackageName, dctx.SourceEntryID, dctx.SourceChapterID)
-		if err != nil {
-			return
-		}
-		k := 6
-		if k > len(urls) {
-			k = len(urls)
-		}
-		prefetchMangaImages(client, dctx.ExtensionPackageName, urls[:k])
-	}()
-	w.WriteHeader(http.StatusNoContent)
+	urls, dctx, err := titles.Try(ctx, h.serving(), chapterID, func(f titles.Fetch) ([]string, error) {
+		return client.GetPageURLs(ctx, f.ExtensionPackageName, f.SourceEntryID, f.SourceChapterID)
+	})
+	if err != nil {
+		return
+	}
+	prefetchMangaImages(client, dctx.ExtensionPackageName, urls[:min(pages, len(urls))])
 }
 
 func (h *ContentHandler) serveVideo(w http.ResponseWriter, r *http.Request, chapterID int64) {
@@ -274,17 +306,17 @@ func (h *ContentHandler) serveVideo(w http.ResponseWriter, r *http.Request, chap
 		}
 	}
 
-	dctx, err := h.Q.GetChapterDownloadContext(ctx, chapterID)
-	if err != nil {
+	if ct, err := h.Q.GetChapterContentType(ctx, chapterID); err != nil {
 		http.Error(w, "chapter not found", http.StatusNotFound)
 		return
-	}
-	if dctx.ContentType != "anime" {
+	} else if ct != "anime" {
 		http.Error(w, "video content only supports anime episodes", http.StatusBadRequest)
 		return
 	}
 
-	info, err := h.Sr.Resolve(ctx, dctx.ExtensionPackageName, dctx.SourceEntryID, dctx.SourceChapterID)
+	info, _, err := titles.Try(ctx, h.serving(), chapterID, func(f titles.Fetch) (*sandboxv1.StreamInfo, error) {
+		return h.Sr.Resolve(ctx, f.ExtensionPackageName, f.SourceEntryID, f.SourceChapterID)
+	})
 	if err != nil {
 		http.Error(w, "resolving stream failed", http.StatusBadGateway)
 		return
@@ -490,11 +522,9 @@ func (h *ContentHandler) videoEvents(w http.ResponseWriter, r *http.Request, cha
 }
 
 func (h *ContentHandler) runProbe(ctx context.Context, chapterID int64, onStage func(string)) probeResult {
-	dctx, err := h.Q.GetChapterDownloadContext(ctx, chapterID)
-	if err != nil {
+	if ct, err := h.Q.GetChapterContentType(ctx, chapterID); err != nil {
 		return probeResult{Stage: "resolve", Error: "chapter not found"}
-	}
-	if dctx.ContentType != "anime" {
+	} else if ct != "anime" {
 		return probeResult{Stage: "resolve", Error: "not an anime episode"}
 	}
 
@@ -502,7 +532,9 @@ func (h *ContentHandler) runProbe(ctx context.Context, chapterID int64, onStage 
 		return probeResult{OK: true, StreamType: "file"}
 	}
 
-	info, err := h.Sr.Resolve(ctx, dctx.ExtensionPackageName, dctx.SourceEntryID, dctx.SourceChapterID)
+	info, dctx, err := titles.Try(ctx, h.serving(), chapterID, func(f titles.Fetch) (*sandboxv1.StreamInfo, error) {
+		return h.Sr.Resolve(ctx, f.ExtensionPackageName, f.SourceEntryID, f.SourceChapterID)
+	})
 	if err != nil {
 		return probeResult{Stage: "resolve", Error: err.Error()}
 	}
@@ -652,7 +684,7 @@ func (h *ContentHandler) serveHLS(w http.ResponseWriter, r *http.Request, chapte
 }
 
 func (h *ContentHandler) invalidateResolveFor(ctx context.Context, chapterID int64) {
-	if dctx, err := h.Q.GetChapterDownloadContext(ctx, chapterID); err == nil {
+	if dctx, err := h.serving().Current(ctx, chapterID); err == nil {
 		h.Sr.Invalidate(dctx.ExtensionPackageName, dctx.SourceEntryID, dctx.SourceChapterID)
 	}
 }
@@ -831,7 +863,7 @@ func applyUpstreamHeaders(req *http.Request, headers map[string]string) {
 	}
 }
 
-var streamSegments = newSegCache(DefaultStreamCacheBytes)
+var streamSegments = newSegCache(DefaultStreamCacheBytes, streamSegmentIdle)
 
 // proxyClient fetches client-named URLs; see netguard.
 var proxyClient = &http.Client{Transport: netguard.Transport(streamLoopbackPort)}
@@ -1042,7 +1074,7 @@ func (h *ContentHandler) serveSubtitle(w http.ResponseWriter, r *http.Request, c
 }
 
 func (h *ContentHandler) fetchSubtitleViaSandbox(ctx context.Context, chapterID int64, subURL string) ([]byte, bool) {
-	dctx, err := h.Q.GetChapterDownloadContext(ctx, chapterID)
+	dctx, err := h.serving().Current(ctx, chapterID)
 	if err != nil || dctx.ExtensionPackageName == "" {
 		return nil, false
 	}
@@ -1413,12 +1445,10 @@ func (h *ContentHandler) serveText(w http.ResponseWriter, r *http.Request, chapt
 		}
 	}
 
-	dctx, err := h.Q.GetChapterDownloadContext(ctx, chapterID)
-	if err != nil {
+	if ct, err := h.Q.GetChapterContentType(ctx, chapterID); err != nil {
 		http.Error(w, "chapter not found", http.StatusNotFound)
 		return
-	}
-	if dctx.ContentType != "novel" {
+	} else if ct != "novel" {
 		http.Error(w, "text content only supports novel chapters", http.StatusBadRequest)
 		return
 	}
@@ -1429,7 +1459,9 @@ func (h *ContentHandler) serveText(w http.ResponseWriter, r *http.Request, chapt
 		return
 	}
 
-	resp, err := client.GetChapterText(ctx, dctx.ExtensionPackageName, dctx.SourceEntryID, dctx.SourceChapterID)
+	resp, _, err := titles.Try(ctx, h.serving(), chapterID, func(f titles.Fetch) (*sandboxv1.TextContent, error) {
+		return client.GetChapterText(ctx, f.ExtensionPackageName, f.SourceEntryID, f.SourceChapterID)
+	})
 	if err != nil {
 		http.Error(w, "fetching chapter text failed", http.StatusBadGateway)
 		return

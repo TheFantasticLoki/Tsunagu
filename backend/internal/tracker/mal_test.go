@@ -1,6 +1,10 @@
 package tracker
 
 import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -83,5 +87,182 @@ func TestLoopbackAsLocalhost(t *testing.T) {
 		if got := loopbackAsLocalhost(in); got != want {
 			t.Errorf("loopbackAsLocalhost(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestMALListLibraryAlternativeTitles(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/users/@me/mangalist", func(w http.ResponseWriter, r *http.Request) {
+		resp := map[string]any{
+			"data": []map[string]any{
+				{
+					"node": map[string]any{
+						"id":   1001,
+						"title": "Chainsaw Man",
+						"main_picture": map[string]any{
+							"medium": "https://cdn.myanimelist.net/images/manga/1/1001.jpg",
+							"large":  "https://cdn.myanimelist.net/images/manga/1/1001l.jpg",
+						},
+						"media_type":   "Manga",
+						"num_chapters": 97,
+						"alternative_titles": map[string]any{
+							"english": "Chainsaw Man",
+							"romaji":  "Chainsaw Man",
+						},
+					},
+					"list_status": map[string]any{
+						"status":             "reading",
+						"score":              8.5,
+						"num_chapters_read":  24,
+					},
+				},
+				{
+					"node": map[string]any{
+						"id":   1002,
+						"title": "Monogatari",
+						"main_picture": map[string]any{
+							"medium": "https://cdn.myanimelist.net/images/manga/2/1002.jpg",
+							"large":  "https://cdn.myanimelist.net/images/manga/2/1002l.jpg",
+						},
+						"media_type":   "Manga",
+						"num_chapters": 10,
+						"alternative_titles": map[string]any{
+							"english": "Bakemonogatari",
+							"romaji":  "Monogatari Series",
+						},
+					},
+					"list_status": map[string]any{
+						"status":             "plan_to_read",
+						"score":              0,
+						"num_chapters_read":  0,
+					},
+				},
+			},
+			"paging": map[string]any{
+				"next": "",
+			},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	origAPI := malAPI
+	malAPI = srv.URL
+	defer func() {
+		malAPI = origAPI
+	}()
+
+	m := NewMAL(MALConfig{ClientID: "cid", ClientSecret: "sec"})
+	auth := Auth{AccessToken: "token", Username: "testuser"}
+
+	entries, err := m.ListLibrary(context.Background(), auth, "manga", []string{"reading", "plan_to_read"})
+	if err != nil {
+		t.Fatalf("ListLibrary error: %v", err)
+	}
+
+	if len(entries) != 2 {
+		t.Fatalf("want 2 entries, got %d", len(entries))
+	}
+
+	// Entry 1: Chainsaw Man - english and romaji match main title
+	if entries[0].RemoteID != "manga:1001" {
+		t.Errorf("entry 0 remoteID = %q, want manga:1001", entries[0].RemoteID)
+	}
+	if entries[0].Title != "Chainsaw Man" {
+		t.Errorf("entry 0 title = %q, want Chainsaw Man", entries[0].Title)
+	}
+	if entries[0].TitleEnglish != "Chainsaw Man" {
+		t.Errorf("entry 0 TitleEnglish = %q, want Chainsaw Man", entries[0].TitleEnglish)
+	}
+	if entries[0].TitleRomaji != "Chainsaw Man" {
+		t.Errorf("entry 0 TitleRomaji = %q, want Chainsaw Man", entries[0].TitleRomaji)
+	}
+	if entries[0].Status != "reading" {
+		t.Errorf("entry 0 status = %q, want reading", entries[0].Status)
+	}
+	if entries[0].Progress != 24 {
+		t.Errorf("entry 0 progress = %v, want 24", entries[0].Progress)
+	}
+
+	// Entry 2: Monogatari - different english/romaji titles for matching
+	if entries[1].RemoteID != "manga:1002" {
+		t.Errorf("entry 1 remoteID = %q, want manga:1002", entries[1].RemoteID)
+	}
+	if entries[1].Title != "Monogatari" {
+		t.Errorf("entry 1 title = %q, want Monogatari", entries[1].Title)
+	}
+	if entries[1].TitleEnglish != "Bakemonogatari" {
+		t.Errorf("entry 1 TitleEnglish = %q, want Bakemonogatari", entries[1].TitleEnglish)
+	}
+	if entries[1].TitleRomaji != "Monogatari Series" {
+		t.Errorf("entry 1 TitleRomaji = %q, want Monogatari Series", entries[1].TitleRomaji)
+	}
+	if entries[1].Status != "plan_to_read" {
+		t.Errorf("entry 1 status = %q, want plan_to_read", entries[1].Status)
+	}
+}
+
+func TestMALListLibraryMissingAlternativeTitles(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/users/@me/mangalist", func(w http.ResponseWriter, r *http.Request) {
+		resp := map[string]any{
+			"data": []map[string]any{
+				{
+					"node": map[string]any{
+						"id":   1001,
+						"title": "Chainsaw Man",
+						"main_picture": map[string]any{
+							"medium": "https://cdn.myanimelist.net/images/manga/1/1001.jpg",
+							"large":  "https://cdn.myanimelist.net/images/manga/1/1001l.jpg",
+						},
+						"media_type":   "Manga",
+						"num_chapters": 97,
+						// No alternative_titles field at all
+					},
+					"list_status": map[string]any{
+						"status":             "reading",
+						"score":              8.5,
+						"num_chapters_read":  24,
+					},
+				},
+			},
+			"paging": map[string]any{
+				"next": "",
+			},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(resp)
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	origAPI := malAPI
+	malAPI = srv.URL
+	defer func() {
+		malAPI = origAPI
+	}()
+
+	m := NewMAL(MALConfig{ClientID: "cid", ClientSecret: "sec"})
+	auth := Auth{AccessToken: "token", Username: "testuser"}
+
+	entries, err := m.ListLibrary(context.Background(), auth, "manga", []string{"reading"})
+	if err != nil {
+		t.Fatalf("ListLibrary error: %v", err)
+	}
+
+	if len(entries) != 1 {
+		t.Fatalf("want 1 entry, got %d", len(entries))
+	}
+
+	// Without alternative titles, TitleRomaji and TitleEnglish should be empty
+	if entries[0].TitleEnglish != "" {
+		t.Errorf("entry 0 TitleEnglish = %q, want empty", entries[0].TitleEnglish)
+	}
+	if entries[0].TitleRomaji != "" {
+		t.Errorf("entry 0 TitleRomaji = %q, want empty", entries[0].TitleRomaji)
 	}
 }

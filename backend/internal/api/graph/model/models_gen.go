@@ -100,6 +100,8 @@ type Chapter struct {
 	PDFSource       bool             `json:"pdfSource"`
 	VideoURL        *string          `json:"videoUrl,omitempty"`
 	VideoStream     *VideoStream     `json:"videoStream,omitempty"`
+	// The source this chapter comes from.
+	SourceID string `json:"sourceId"`
 }
 
 type CheckBoxFilter struct {
@@ -178,6 +180,23 @@ type DownloadsMoveJob struct {
 	Error      *string            `json:"error,omitempty"`
 	StartedAt  time.Time          `json:"startedAt"`
 	FinishedAt *time.Time         `json:"finishedAt,omitempty"`
+}
+
+// Two library titles that look like the same work.
+type DuplicatePair struct {
+	A *Media `json:"a"`
+	B *Media `json:"b"`
+	// Both are matched to the same metadata entry; otherwise they share a name.
+	Certain bool `json:"certain"`
+}
+
+// A library title that looks like the same work as another.
+type DuplicateTitle struct {
+	Media *Media `json:"media"`
+	// Both titles are matched to the same metadata entry.
+	Certain bool `json:"certain"`
+	// How alike their closest names are, from 0 to 1.
+	Score float64 `json:"score"`
 }
 
 type Extension struct {
@@ -318,6 +337,10 @@ type Media struct {
 	Source             *Extension         `json:"source,omitempty"`
 	DownloadFolderPath *string            `json:"downloadFolderPath,omitempty"`
 	ResumePoint        *ResumePoint       `json:"resumePoint,omitempty"`
+	// Every name the title goes by: its sources' names, then its metadata match's.
+	Names []*TitleName `json:"names"`
+	// Every source the title is read from, active first.
+	Sources []*MediaSource `json:"sources"`
 }
 
 type MediaAutomation struct {
@@ -347,6 +370,39 @@ type MediaPage struct {
 	Items   []*Media `json:"items"`
 	Total   int32    `json:"total"`
 	HasMore bool     `json:"hasMore"`
+}
+
+// One place a title is read from: an entry in an extension's source, or the local library. A title has
+// one or more; the active one supplies its chapters and details. The others are kept with what they say
+// about the entry (their own title, cover and description), and are tried in order when the active
+// source can't open a chapter. Folders, trackers and history belong to the title, so adding, switching
+// or removing sources leaves them in place.
+type MediaSource struct {
+	ID string `json:"id"`
+	// extension, or local for the local library.
+	Kind string `json:"kind"`
+	// Null once the extension's repository is removed; the source comes back if it is re-added.
+	ExtensionID   *string `json:"extensionId,omitempty"`
+	ExtensionName string  `json:"extensionName"`
+	PackageName   string  `json:"packageName"`
+	ExternalID    string  `json:"externalId"`
+	// What the source says about the entry.
+	Title       string  `json:"title"`
+	CoverURL    *string `json:"coverUrl,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Status      *string `json:"status,omitempty"`
+	Author      *string `json:"author,omitempty"`
+	Artist      *string `json:"artist,omitempty"`
+	Active      bool    `json:"active"`
+	// 0 for the active source; fallbacks are tried in ascending order.
+	Priority int32 `json:"priority"`
+	// Chapters this source lists. Only the active source's make up the title's chapter list.
+	ChapterCount int32 `json:"chapterCount"`
+	// The source's extension is installed, so it can be read from.
+	Available          bool       `json:"available"`
+	ExtensionRemovedAt *time.Time `json:"extensionRemovedAt,omitempty"`
+	ChaptersSyncedAt   *time.Time `json:"chaptersSyncedAt,omitempty"`
+	AddedAt            time.Time  `json:"addedAt"`
 }
 
 type MetadataCandidate struct {
@@ -729,6 +785,19 @@ type TextFilterInput struct {
 	State string `json:"state"`
 }
 
+// One name a title goes by.
+type TitleName struct {
+	Name string `json:"name"`
+	// source: what one of the title's sources calls it. metadata: a name its metadata match lists.
+	Origin string `json:"origin"`
+	// The source that calls it this, for origin source.
+	SourceID *string `json:"sourceId,omitempty"`
+	// The metadata provider that lists it, for origin metadata.
+	Provider *string `json:"provider,omitempty"`
+	// What sort of name it is on the provider: english, romaji, native or synonym.
+	Kind *string `json:"kind,omitempty"`
+}
+
 type TrackLink struct {
 	ID              string     `json:"id"`
 	MediaID         string     `json:"mediaId"`
@@ -765,15 +834,17 @@ type TrackStatus struct {
 }
 
 type Tracker struct {
-	Key           string         `json:"key"`
-	Name          string         `json:"name"`
-	Configured    bool           `json:"configured"`
-	IsLoggedIn    bool           `json:"isLoggedIn"`
-	AuthURL       *string        `json:"authUrl,omitempty"`
-	Username      *string        `json:"username,omitempty"`
-	ScoreOptions  []string       `json:"scoreOptions"`
-	StatusOptions []*TrackStatus `json:"statusOptions"`
-	IconURL       *string        `json:"iconUrl,omitempty"`
+	Key                   string              `json:"key"`
+	Name                  string              `json:"name"`
+	Configured            bool                `json:"configured"`
+	IsLoggedIn            bool                `json:"isLoggedIn"`
+	AuthURL               *string             `json:"authUrl,omitempty"`
+	Username              *string             `json:"username,omitempty"`
+	ScoreOptions          []string            `json:"scoreOptions"`
+	StatusOptions         []*TrackStatus      `json:"statusOptions"`
+	StatusMap             []*TrackerStatusMap `json:"statusMap"`
+	SupportsLibraryImport bool                `json:"supportsLibraryImport"`
+	IconURL               *string             `json:"iconUrl,omitempty"`
 }
 
 type TrackerLibraryEntry struct {
@@ -788,6 +859,11 @@ type TrackerLibraryEntry struct {
 	MediaType     *string `json:"mediaType,omitempty"`
 	URL           *string `json:"url,omitempty"`
 	TotalChapters *int32  `json:"totalChapters,omitempty"`
+}
+
+type TrackerStatusMap struct {
+	RemoteKey string `json:"remoteKey"`
+	Value     int32  `json:"value"`
 }
 
 type TriStateFilter struct {

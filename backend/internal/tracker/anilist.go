@@ -578,6 +578,30 @@ func (a *AniList) ScoreOptions(auth Auth) []string {
 	}
 }
 
+func (a *AniList) StatusOptions() []TrackStatus {
+	return []TrackStatus{
+		{Value: int(StatusReading), Name: "Reading", AnimeName: "Watching"},
+		{Value: int(StatusPlanToRead), Name: "Plan to read", AnimeName: "Plan to watch"},
+		{Value: int(StatusCompleted), Name: "Completed", AnimeName: "Completed"},
+		{Value: int(StatusOnHold), Name: "On hold", AnimeName: "On hold"},
+		{Value: int(StatusDropped), Name: "Dropped", AnimeName: "Dropped"},
+		{Value: int(StatusRereading), Name: "Rereading", AnimeName: "Rewatching"},
+	}
+}
+
+func (a *AniList) StatusMap() map[string]int {
+	return map[string]int{
+		"CURRENT":    int(StatusReading),
+		"PLANNING":   int(StatusPlanToRead),
+		"COMPLETED":  int(StatusCompleted),
+		"PAUSED":     int(StatusOnHold),
+		"DROPPED":    int(StatusDropped),
+		"REPEATING":  int(StatusRereading),
+	}
+}
+
+func (a *AniList) SupportsLibraryImport() bool { return true }
+
 func statusFromAniList(s string) Status {
 	switch s {
 	case "CURRENT":

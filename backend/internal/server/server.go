@@ -34,6 +34,7 @@ import (
 	"tsunagu/backend/internal/sandbox"
 	"tsunagu/backend/internal/streamresolve"
 	"tsunagu/backend/internal/sync"
+	"tsunagu/backend/internal/titles"
 	"tsunagu/backend/internal/tracker"
 )
 
@@ -225,6 +226,11 @@ func Start(opts Options) (*Server, error) {
 	} else if n > 0 {
 		log.Printf("chapter-number backfill: recovered %d chapter numbers from titles", n)
 	}
+	if n, err := titles.BackfillNames(context.Background(), conn); err != nil {
+		log.Printf("title-name backfill: %v", err)
+	} else if n > 0 {
+		log.Printf("title-name backfill: recorded the names of %d sources", n)
+	}
 	trackerMgr := tracker.NewManager(q, cfg.AniListClientID, tracker.MALConfig{
 		ClientID:     cfg.MALClientID,
 		ClientSecret: cfg.MALClientSecret,
@@ -298,7 +304,10 @@ func Start(opts Options) (*Server, error) {
 		}
 		return d
 	}
+	// One record of which source serves each chapter, shared by reading, the API and downloads.
+	serving := titles.NewServing(q)
 	downloadMgr := download.New(q, supervised, absMediaDir, resolveDownloadsDir(), store.Config().MangaDownloadFormat)
+	downloadMgr.SetServing(serving)
 	downloadMgr.SetDB(conn)
 	if opts.VideoEngine != nil {
 		downloadMgr.SetVideoEngine(opts.VideoEngine)
@@ -339,6 +348,18 @@ func Start(opts Options) (*Server, error) {
 		s.goBG(func() { metadataMgr.EnrichLibrary(life) })
 	}
 	s.goBG(func() { cfMgr.RecomputeAll(life) })
+	s.goBG(func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-life.Done():
+				return
+			case <-t.C:
+				rest.SweepCaches()
+			}
+		}
+	})
 
 	if h := cfg.TrackerPollHours; h > 0 {
 		s.goBG(func() {
@@ -366,7 +387,7 @@ func Start(opts Options) (*Server, error) {
 
 	mux := http.NewServeMux()
 
-	mux.Handle("/content/", &rest.ContentHandler{Q: q, Sc: supervised, Sr: streamResolver})
+	mux.Handle("/content/", &rest.ContentHandler{Q: q, Sc: supervised, Sr: streamResolver, Serving: serving})
 	mux.Handle("/proxy/cover/", &rest.CoverProxyHandler{Q: q, CoverCacheDir: filepath.Join(absMediaDir, "covers"), Sc: supervised})
 	remoteImg := &rest.RemoteCoverProxyHandler{CoverCacheDir: filepath.Join(absMediaDir, "covers", "remote")}
 	mux.Handle("/proxy/cover/remote/", remoteImg)
@@ -414,7 +435,7 @@ func Start(opts Options) (*Server, error) {
 	mux.Handle("/", webUI)
 	registerGraphQL(mux, &graph.Resolver{
 		Sy: syncer, Sc: supervised, Dm: downloadMgr, Au: automationMgr, Ls: localScanner, Tk: trackerMgr,
-		Md: metadataMgr, Sr: streamResolver, Q: q, DB: conn, Fs: fsMgr, Cfg: store, Cf: cfMgr, Am: authMgr, Ms: syncEngine, Wu: webUI,
+		Md: metadataMgr, Sr: streamResolver, Q: q, DB: conn, Fs: fsMgr, Cfg: store, Cf: cfMgr, Am: authMgr, Ms: syncEngine, Wu: webUI, Sv: serving,
 		MediaDir: absMediaDir, Name: Name, Version: opts.Version, BuildTime: opts.BuildTime,
 	})
 
