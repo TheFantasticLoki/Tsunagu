@@ -219,6 +219,7 @@ func toTrackerLibraryEntry(e tracker.LibraryEntry) *model.TrackerLibraryEntry {
 		Status:   e.Status,
 		Progress: e.Progress,
 		Score:    e.Score,
+		Aliases:  e.Aliases,
 	}
 	if e.TitleRomaji != "" {
 		v := e.TitleRomaji

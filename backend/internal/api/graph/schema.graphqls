@@ -215,6 +215,7 @@ type TrackerLibraryEntry {
   title: String!
   titleRomaji: String
   titleEnglish: String
+  aliases: [String!]
   status: String!
   progress: Float!
   score: Float!

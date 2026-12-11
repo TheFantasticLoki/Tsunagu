@@ -851,17 +851,18 @@ type Tracker struct {
 }
 
 type TrackerLibraryEntry struct {
-	RemoteID      string  `json:"remoteId"`
-	Title         string  `json:"title"`
-	TitleRomaji   *string `json:"titleRomaji,omitempty"`
-	TitleEnglish  *string `json:"titleEnglish,omitempty"`
-	Status        string  `json:"status"`
-	Progress      float64 `json:"progress"`
-	Score         float64 `json:"score"`
-	CoverURL      *string `json:"coverUrl,omitempty"`
-	MediaType     *string `json:"mediaType,omitempty"`
-	URL           *string `json:"url,omitempty"`
-	TotalChapters *int32  `json:"totalChapters,omitempty"`
+	RemoteID      string   `json:"remoteId"`
+	Title         string   `json:"title"`
+	TitleRomaji   *string  `json:"titleRomaji,omitempty"`
+	TitleEnglish  *string  `json:"titleEnglish,omitempty"`
+	Aliases       []string `json:"aliases,omitempty"`
+	Status        string   `json:"status"`
+	Progress      float64  `json:"progress"`
+	Score         float64  `json:"score"`
+	CoverURL      *string  `json:"coverUrl,omitempty"`
+	MediaType     *string  `json:"mediaType,omitempty"`
+	URL           *string  `json:"url,omitempty"`
+	TotalChapters *int32   `json:"totalChapters,omitempty"`
 }
 
 type TrackerStatusMap struct {
