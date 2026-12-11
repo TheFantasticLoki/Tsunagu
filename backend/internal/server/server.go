@@ -235,6 +235,10 @@ func Start(opts Options) (*Server, error) {
 		ClientID:     cfg.MALClientID,
 		ClientSecret: cfg.MALClientSecret,
 		CallbackURL:  strings.TrimRight(cfg.PublicURL, "/") + "/api/tracker/mal/callback",
+	}, tracker.MangaBakaConfig{
+		ClientID:     cfg.MangaBakaClientID,
+		ClientSecret: cfg.MangaBakaClientSecret,
+		CallbackURL:  strings.TrimRight(cfg.PublicURL, "/") + "/api/tracker/mangabaka/callback",
 	})
 	metadataMgr := metadata.NewManager(conn, q)
 	syncer.SetEnricher(metadataMgr)
@@ -407,6 +411,16 @@ func Start(opts Options) (*Server, error) {
 		}
 		_, _ = w.Write([]byte("<h2>Connected to MyAnimeList as " + html.EscapeString(info.Username) + "</h2><p>You can close this tab.</p>"))
 	})
+		mux.HandleFunc("/api/tracker/mangabaka/callback", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			info, err := trackerMgr.OAuthCallback(r.Context(), "mangabaka", r.URL.Query())
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte("<h2>MangaBaka connection failed</h2><p>" + html.EscapeString(err.Error()) + "</p>"))
+				return
+			}
+			_, _ = w.Write([]byte("<h2>Connected to MangaBaka as " + html.EscapeString(info.Username) + "</h2><p>You can close this tab.</p>"))
+		})
 	authMgr := auth.New(q)
 	syncEngine, err := mokusync.Open(context.Background(), conn)
 	if err != nil {

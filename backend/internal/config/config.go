@@ -44,6 +44,8 @@ type Config struct {
 	AniListClientID      string
 	MALClientID          string
 	MALClientSecret      string
+	MangaBakaClientID    string
+	MangaBakaClientSecret string
 	CloudflareSolverMode string
 	CloudflareSolverURL  string
 	ContentFilterLevel   string
@@ -101,6 +103,8 @@ func Defaults() Config {
 		PublicURL:            "http://localhost:6007",
 		AniListClientID:      "49724",
 		MALClientID:          "611c821aee93c5e51411bfa86ca32597",
+		MangaBakaClientID:    "",
+		MangaBakaClientSecret: "",
 		CloudflareSolverMode: "disabled",
 		CloudflareSolverURL:  "http://127.0.0.1:8191",
 		ContentFilterLevel:   "moderate",

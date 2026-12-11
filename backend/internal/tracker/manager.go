@@ -28,9 +28,15 @@ type MALConfig struct {
 	CallbackURL  string
 }
 
-func NewManager(q *sqlcgen.Queries, anilistClientID string, mal MALConfig) *Manager {
+type MangaBakaConfig struct {
+	ClientID     string
+	ClientSecret string
+	CallbackURL  string
+}
+
+func NewManager(q *sqlcgen.Queries, anilistClientID string, mal MALConfig, mangabaka MangaBakaConfig) *Manager {
 	m := &Manager{q: q, services: map[string]Service{}}
-	for _, s := range []Service{NewAniList(anilistClientID), NewMAL(mal)} {
+	for _, s := range []Service{NewAniList(anilistClientID), NewMAL(mal), NewMangaBaka(mangabaka)} {
 		m.services[s.Key()] = s
 		m.order = append(m.order, s.Key())
 	}
