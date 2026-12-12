@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"tsunagu/backend/internal/db/sqlcgen"
+	"tsunagu/backend/internal/titlematch"
 )
 
 type Manager struct {
@@ -171,6 +172,93 @@ func (m *Manager) ListLibrary(ctx context.Context, key, contentType string, stat
 	}
 	res, err := svc.ListLibrary(ctx, auth, contentType, statuses)
 	return res, m.checkReauth(ctx, acct, err)
+}
+
+// ListLibraryImportStats computes how a tracker's library overlaps with the
+// local library: total tracker entries, how many are already in the local
+// library (by title match), how many of those are linked to this tracker, and
+// how many are unlinked (match by title but no tracker link yet).
+func (m *Manager) ListLibraryImportStats(ctx context.Context, key, contentType string, statuses []string) (*ImportStats, error) {
+	acct, svc, auth, err := m.load(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	remote, err := svc.ListLibrary(ctx, auth, contentType, statuses)
+	if err != nil {
+		return nil, m.checkReauth(ctx, acct, err)
+	}
+
+	dbContentType, err := contentTypeToDB(contentType)
+	if err != nil {
+		return nil, err
+	}
+
+	// Local library titles of this content type, with their normalized names.
+	rows, err := m.q.ListLibraryTitleNames(ctx, dbContentType)
+	if err != nil {
+		return nil, err
+	}
+	localNorm := make(map[string]bool, len(rows))
+	for _, r := range rows {
+		localNorm[r.Normalized] = true
+	}
+
+	// Tracker links for this tracker type, so we know which remote entries are
+	// already linked to a local library entry.
+	links, err := m.q.ListTrackerLinksByTrackerType(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	linkedRemote := make(map[string]bool, len(links))
+	for _, l := range links {
+		linkedRemote[l.ExternalTrackerID] = true
+	}
+
+	stats := &ImportStats{TotalCount: len(remote)}
+	for _, e := range remote {
+		inLibrary := false
+		titleNorm := titlematch.Normalize(e.Title)
+		if titleNorm != "" && localNorm[titleNorm] {
+			inLibrary = true
+		}
+		if !inLibrary {
+			for _, alias := range e.Aliases {
+				if alias == "" {
+					continue
+				}
+				if localNorm[titlematch.Normalize(alias)] {
+					inLibrary = true
+					break
+				}
+			}
+		}
+		if inLibrary {
+			stats.InLibraryCount++
+			if linkedRemote[e.RemoteID] {
+				stats.LinkedCount++
+			} else {
+				stats.UnlinkedCount++
+			}
+		} else {
+			stats.NotInLibraryCount++
+		}
+	}
+	return stats, nil
+}
+
+// contentTypeToDB maps a frontend-facing content type string ("MANGA", "ANIME",
+// "NOVEL") to the value stored in the database ("manga", "anime", "novel").
+func contentTypeToDB(ct string) (string, error) {
+	switch ct {
+	case "MANGA":
+		return "manga", nil
+	case "ANIME":
+		return "anime", nil
+	case "NOVEL":
+		return "novel", nil
+	default:
+		return "", fmt.Errorf("unsupported content type %q", ct)
+	}
 }
 
 func (m *Manager) Bind(ctx context.Context, key string, mediaID int64, remoteID string) (sqlcgen.TrackerLink, error) {

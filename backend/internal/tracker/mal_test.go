@@ -106,7 +106,7 @@ func TestMALListLibraryAlternativeTitles(t *testing.T) {
 						"media_type":   "Manga",
 						"num_chapters": 97,
 						"alternative_titles": map[string]any{
-							"english": "Chainsaw Man",
+							"en": "Chainsaw Man",
 							"romaji":  "Chainsaw Man",
 						},
 					},
@@ -127,7 +127,7 @@ func TestMALListLibraryAlternativeTitles(t *testing.T) {
 						"media_type":   "Manga",
 						"num_chapters": 10,
 						"alternative_titles": map[string]any{
-							"english": "Bakemonogatari",
+							"en": "Bakemonogatari",
 							"romaji":  "Monogatari Series",
 						},
 					},

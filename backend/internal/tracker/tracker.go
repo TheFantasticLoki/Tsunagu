@@ -111,6 +111,18 @@ type LibraryEntry struct {
 	TotalChapters int
 }
 
+// ImportStats summarizes how a tracker's library overlaps with the local
+// library, for the first screen of the import modal. The counts are mutually
+// exclusive: TotalCount = LinkedCount + UnlinkedCount + NotInLibraryCount.
+// Every remote entry is counted in exactly one bucket.
+type ImportStats struct {
+	TotalCount       int
+	InLibraryCount   int
+	LinkedCount      int
+	UnlinkedCount    int
+	NotInLibraryCount int
+}
+
 type Service interface {
 	Key() string
 	Name() string

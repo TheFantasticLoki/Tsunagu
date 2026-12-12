@@ -2328,6 +2328,21 @@ func (r *queryResolver) TrackerLibrary(ctx context.Context, trackerKey string, c
 	return out, nil
 }
 
+func (r *queryResolver) TrackerLibraryImportStats(ctx context.Context, trackerKey string, contentType model.ContentType, statuses []string) (*model.TrackerLibraryImportStats, error) {
+	ct := contentTypeToString(&contentType)
+	stats, err := r.Tk.ListLibraryImportStats(ctx, trackerKey, ct, statuses)
+	if err != nil {
+		return nil, err
+	}
+	return &model.TrackerLibraryImportStats{
+		TotalCount:         stats.TotalCount,
+		InLibraryCount:     stats.InLibraryCount,
+		LinkedCount:        stats.LinkedCount,
+		UnlinkedCount:      stats.UnlinkedCount,
+		NotInLibraryCount:  stats.NotInLibraryCount,
+	}, nil
+}
+
 func (r *queryResolver) SearchMetadata(ctx context.Context, query string, contentType model.ContentType, provider *string) ([]*model.MetadataCandidate, error) {
 	prov := metadata.DefaultProvider
 	if provider != nil && *provider != "" {
