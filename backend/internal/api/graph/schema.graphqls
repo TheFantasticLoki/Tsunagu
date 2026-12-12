@@ -225,6 +225,14 @@ type TrackerLibraryEntry {
   totalChapters: Int
 }
 
+type TrackerLibraryImportStats {
+  totalCount: Int!
+  inLibraryCount: Int!
+  linkedCount: Int!
+  unlinkedCount: Int!
+  notInLibraryCount: Int!
+}
+
 type TrackLink {
   id: ID!
   mediaId: ID!
@@ -543,6 +551,7 @@ type Query {
   trackSearch(trackerKey: String!, query: String!, contentType: ContentType): [TrackSearchResult!]!
 
   trackerLibrary(trackerKey: String!, contentType: ContentType!, statuses: [String!]): [TrackerLibraryEntry!]!
+  trackerLibraryImportStats(trackerKey: String!, contentType: ContentType!, statuses: [String!]): TrackerLibraryImportStats!
 
   searchMetadata(query: String!, contentType: ContentType!, provider: String): [MetadataCandidate!]!
 

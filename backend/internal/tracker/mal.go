@@ -463,9 +463,9 @@ type malListResponse struct {
 }
 
 type malAltTitles struct {
-	English string `json:"english"`
-	Romaji  string `json:"romaji"`
-	Japanese string `json:"japanese"`
+	English  string `json:"en"`
+	Romaji   string `json:"romaji"`
+	Japanese string `json:"ja"`
 }
 
 func (m *MAL) ListLibrary(ctx context.Context, a Auth, contentType string, statuses []string) ([]LibraryEntry, error) {
@@ -538,12 +538,21 @@ func (m *MAL) ListLibrary(ctx context.Context, a Auth, contentType string, statu
 					alt := n.AlternativeTitles
 					english := strings.TrimSpace(alt.English)
 					romaji := strings.TrimSpace(alt.Romaji)
+					japanese := strings.TrimSpace(alt.Japanese)
+
+					var aliases []string
+					for _, a := range []string{english, romaji, japanese} {
+						if a != "" && a != n.Title && !contains(aliases, a) {
+							aliases = append(aliases, a)
+						}
+					}
 
 					entries = append(entries, LibraryEntry{
 						RemoteID:      remoteID,
 						Title:         n.Title,
 						TitleRomaji:   romaji,
 						TitleEnglish:  english,
+						Aliases:       aliases,
 						Status:        listStatus,
 						Progress:      progress,
 						Score:         ls.Score,
@@ -674,4 +683,13 @@ func firstNonEmpty(a, b string) string {
 		return a
 	}
 	return b
+}
+
+func contains(s []string, v string) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }

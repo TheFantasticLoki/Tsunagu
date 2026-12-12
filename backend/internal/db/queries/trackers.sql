@@ -54,3 +54,9 @@ SELECT DISTINCT media_id FROM tracker_links WHERE sync_progress = 1;
 
 -- name: ListTrackerLinksByMediaIDs :many
 SELECT * FROM tracker_links WHERE media_id IN (sqlc.slice('media_ids'));
+
+-- name: ListTrackerLinksByTrackerType :many
+-- All tracker links for a given tracker type, used to compute import stats.
+SELECT tl.* FROM tracker_links tl
+JOIN tracker_accounts ta ON ta.id = tl.tracker_account_id
+WHERE ta.tracker_type = ?;

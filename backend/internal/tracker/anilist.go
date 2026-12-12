@@ -142,10 +142,11 @@ type alMedia struct {
 	Status   string `json:"status"`
 	Format   string `json:"format"`
 	Title    struct {
-		Romaji  string `json:"romaji"`
-		English string `json:"english"`
-		Native  string `json:"native"`
+		Romaji  string   `json:"romaji"`
+		English string   `json:"english"`
+		Native  string   `json:"native"`
 	} `json:"title"`
+	Synonyms []string `json:"synonyms"`
 	Description string `json:"description"`
 	CoverImage  struct {
 		Large string `json:"large"`
@@ -389,11 +390,19 @@ func (a *AniList) ListLibrary(ctx context.Context, auth Auth, contentType string
 					status = list.Status
 				}
 
+				var aliases []string
+				for _, a := range item.Media.Synonyms {
+					if a != "" && a != item.Media.title() && !contains(aliases, a) {
+						aliases = append(aliases, a)
+					}
+				}
+
 				entries = append(entries, LibraryEntry{
 					RemoteID:      strconv.Itoa(item.Media.ID),
 					Title:         item.Media.title(),
 					TitleRomaji:   item.Media.Title.Romaji,
 					TitleEnglish:  item.Media.Title.English,
+					Aliases:       aliases,
 					Status:        status,
 					Progress:      item.Progress,
 					Score:         item.Score,

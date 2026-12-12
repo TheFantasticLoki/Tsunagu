@@ -357,3 +357,44 @@ func (q *Queries) UpsertTrackerLink(ctx context.Context, arg UpsertTrackerLinkPa
 	)
 	return i, err
 }
+
+const listTrackerLinksByTrackerType = `-- name: ListTrackerLinksByTrackerType :many
+SELECT tl.id, tl.media_id, tl.tracker_account_id, tl.external_tracker_id, tl.sync_progress, tl.last_synced_at, tl.library_id, tl.tracker_title, tl.remote_url, tl.status, tl.last_chapter_read, tl.total_chapters, tl.score, tl.started_at, tl.finished_at, tl.private FROM tracker_links tl JOIN tracker_accounts ta ON ta.id = tl.tracker_account_id WHERE ta.tracker_type = ?
+`
+
+func (q *Queries) ListTrackerLinksByTrackerType(ctx context.Context, trackerType string) ([]TrackerLink, error) {
+	rows, err := q.db.QueryContext(ctx, listTrackerLinksByTrackerType, trackerType)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []TrackerLink{}
+	for rows.Next() {
+		var i TrackerLink
+		if err := rows.Scan(
+			&i.ID,
+			&i.MediaID,
+			&i.TrackerAccountID,
+			&i.ExternalTrackerID,
+			&i.SyncProgress,
+			&i.LastSyncedAt,
+			&i.LibraryID,
+			&i.TrackerTitle,
+			&i.RemoteUrl,
+			&i.Status,
+			&i.LastChapterRead,
+			&i.TotalChapters,
+			&i.Score,
+			&i.StartedAt,
+			&i.FinishedAt,
+			&i.Private,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

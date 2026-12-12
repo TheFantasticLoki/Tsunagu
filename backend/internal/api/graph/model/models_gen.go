@@ -865,6 +865,14 @@ type TrackerLibraryEntry struct {
 	TotalChapters *int32   `json:"totalChapters,omitempty"`
 }
 
+type TrackerLibraryImportStats struct {
+	TotalCount         int `json:"totalCount"`
+	InLibraryCount     int `json:"inLibraryCount"`
+	LinkedCount        int `json:"linkedCount"`
+	UnlinkedCount      int `json:"unlinkedCount"`
+	NotInLibraryCount  int `json:"notInLibraryCount"`
+}
+
 type TrackerStatusMap struct {
 	RemoteKey string `json:"remoteKey"`
 	Value     int32  `json:"value"`

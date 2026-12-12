@@ -541,6 +541,7 @@ type ComplexityRoot struct {
 		SyncStatus               func(childComplexity int) int
 		TrackSearch              func(childComplexity int, trackerKey string, query string, contentType *model.ContentType) int
 		TrackerLibrary           func(childComplexity int, trackerKey string, contentType model.ContentType, statuses []string) int
+		TrackerLibraryImportStats func(childComplexity int, trackerKey string, contentType model.ContentType, statuses []string) int
 		Trackers                 func(childComplexity int) int
 		WebUI                    func(childComplexity int) int
 	}
@@ -1072,6 +1073,7 @@ type QueryResolver interface {
 	Trackers(ctx context.Context) ([]*model.Tracker, error)
 	TrackSearch(ctx context.Context, trackerKey string, query string, contentType *model.ContentType) ([]*model.TrackSearchResult, error)
 	TrackerLibrary(ctx context.Context, trackerKey string, contentType model.ContentType, statuses []string) ([]*model.TrackerLibraryEntry, error)
+	TrackerLibraryImportStats(ctx context.Context, trackerKey string, contentType model.ContentType, statuses []string) (*model.TrackerLibraryImportStats, error)
 	SearchMetadata(ctx context.Context, query string, contentType model.ContentType, provider *string) ([]*model.MetadataCandidate, error)
 	SkipTimestamps(ctx context.Context, chapterID string, episodeLengthMs *int32) ([]*model.SkipMarker, error)
 	ReadingSessions(ctx context.Context, limit *int32, before *time.Time, mediaID *string) ([]*model.ReadingSession, error)
@@ -4093,6 +4095,17 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.Query.TrackerLibrary(childComplexity, args["trackerKey"].(string), args["contentType"].(model.ContentType), args["statuses"].([]string)), true
+	case "Query.trackerLibraryImportStats":
+		if e.ComplexityRoot.Query.TrackerLibraryImportStats == nil {
+			break
+		}
+
+		args, err := ec.field_Query_trackerLibraryImportStats_args(ctx, rawArgs)
+		if err != nil {
+			return 0, false
+		}
+
+		return e.ComplexityRoot.Query.TrackerLibraryImportStats(childComplexity, args["trackerKey"].(string), args["contentType"].(model.ContentType), args["statuses"].([]string)), true
 	case "Query.trackers":
 		if e.ComplexityRoot.Query.Trackers == nil {
 			break
@@ -6852,6 +6865,22 @@ func (ec *executionContext) childFields_TrackerLibraryEntry(ctx context.Context,
 	return nil, fmt.Errorf("no field named %q was found under type TrackerLibraryEntry", field.Name)
 }
 
+func (ec *executionContext) childFields_TrackerLibraryImportStats(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+	switch field.Name {
+	case "totalCount":
+		return ec.fieldContext_TrackerLibraryImportStats_totalCount(ctx, field)
+	case "inLibraryCount":
+		return ec.fieldContext_TrackerLibraryImportStats_inLibraryCount(ctx, field)
+	case "linkedCount":
+		return ec.fieldContext_TrackerLibraryImportStats_linkedCount(ctx, field)
+	case "unlinkedCount":
+		return ec.fieldContext_TrackerLibraryImportStats_unlinkedCount(ctx, field)
+	case "notInLibraryCount":
+		return ec.fieldContext_TrackerLibraryImportStats_notInLibraryCount(ctx, field)
+	}
+	return nil, fmt.Errorf("no field named %q was found under type TrackerLibraryImportStats", field.Name)
+}
+
 func (ec *executionContext) childFields_TrackerStatusMap(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
 	switch field.Name {
 	case "remoteKey":
@@ -9401,6 +9430,36 @@ func (ec *executionContext) field_Query_trackSearch_args(ctx context.Context, ra
 }
 
 func (ec *executionContext) field_Query_trackerLibrary_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+	var err error
+	args := map[string]any{}
+	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "trackerKey",
+		func(ctx context.Context, v any) (string, error) {
+			return ec.unmarshalNString2string(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["trackerKey"] = arg0
+	arg1, err := graphql.ProcessArgField(ctx, rawArgs, "contentType",
+		func(ctx context.Context, v any) (model.ContentType, error) {
+			return ec.unmarshalNContentType2tsunaguᚋbackendᚋinternalᚋapiᚋgraphᚋmodelᚐContentType(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["contentType"] = arg1
+	arg2, err := graphql.ProcessArgField(ctx, rawArgs, "statuses",
+		func(ctx context.Context, v any) ([]string, error) {
+			return ec.unmarshalOString2ᚕstringᚄ(ctx, v)
+		})
+	if err != nil {
+		return nil, err
+	}
+	args["statuses"] = arg2
+	return args, nil
+}
+
+func (ec *executionContext) field_Query_trackerLibraryImportStats_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "trackerKey",
@@ -21115,6 +21174,50 @@ func (ec *executionContext) fieldContext_Query_trackerLibrary(ctx context.Contex
 	return fc, nil
 }
 
+func (ec *executionContext) _Query_trackerLibraryImportStats(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_Query_trackerLibraryImportStats(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			fc := graphql.GetFieldContext(ctx)
+			return ec.Resolvers.Query().TrackerLibraryImportStats(ctx, fc.Args["trackerKey"].(string), fc.Args["contentType"].(model.ContentType), fc.Args["statuses"].([]string))
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *model.TrackerLibraryImportStats) graphql.Marshaler {
+			return ec.marshalTrackerLibraryImportStats(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_Query_trackerLibraryImportStats(ctx context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	fc = &graphql.FieldContext{
+		Object:     "Query",
+		Field:      field,
+		IsMethod:   true,
+		IsResolver: true,
+		Child: func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.childFields_TrackerLibraryImportStats(ctx, field)
+		},
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			err = ec.Recover(ctx, r)
+			ec.Error(ctx, err)
+		}
+	}()
+	ctx = graphql.WithFieldContext(ctx, fc)
+	if fc.Args, err = ec.field_Query_trackerLibraryImportStats_args(ctx, field.ArgumentMap(ec.Variables)); err != nil {
+		ec.Error(ctx, err)
+		return fc, err
+	}
+	return fc, nil
+}
+
 func (ec *executionContext) _Query_searchMetadata(ctx context.Context, field graphql.CollectedField) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -26344,6 +26447,98 @@ func (ec *executionContext) _TrackerLibraryEntry_totalChapters(ctx context.Conte
 }
 func (ec *executionContext) fieldContext_TrackerLibraryEntry_totalChapters(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("TrackerLibraryEntry", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _TrackerLibraryImportStats_totalCount(ctx context.Context, field graphql.CollectedField, obj *model.TrackerLibraryImportStats) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TrackerLibraryImportStats_totalCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TotalCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, int32(v))
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TrackerLibraryImportStats_totalCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TrackerLibraryImportStats", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _TrackerLibraryImportStats_inLibraryCount(ctx context.Context, field graphql.CollectedField, obj *model.TrackerLibraryImportStats) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TrackerLibraryImportStats_inLibraryCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.InLibraryCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, int32(v))
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TrackerLibraryImportStats_inLibraryCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TrackerLibraryImportStats", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _TrackerLibraryImportStats_linkedCount(ctx context.Context, field graphql.CollectedField, obj *model.TrackerLibraryImportStats) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TrackerLibraryImportStats_linkedCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.LinkedCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, int32(v))
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TrackerLibraryImportStats_linkedCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TrackerLibraryImportStats", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _TrackerLibraryImportStats_unlinkedCount(ctx context.Context, field graphql.CollectedField, obj *model.TrackerLibraryImportStats) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TrackerLibraryImportStats_unlinkedCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.UnlinkedCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, int32(v))
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TrackerLibraryImportStats_unlinkedCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TrackerLibraryImportStats", field, false, false, errors.New("field of type Int does not have child fields"))
 }
 
 func (ec *executionContext) _TrackerStatusMap_remoteKey(ctx context.Context, field graphql.CollectedField, obj *model.TrackerStatusMap) (ret graphql.Marshaler) {
@@ -33739,6 +33934,28 @@ func (ec *executionContext) _Query(ctx context.Context, sel ast.SelectionSet) gr
 			}
 
 			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
+		case "trackerLibraryImportStats":
+			field := field
+
+			innerFunc := func(ctx context.Context, fs *graphql.FieldSet) (res graphql.Marshaler) {
+				defer func() {
+					if r := recover(); r != nil {
+						ec.Error(ctx, ec.Recover(ctx, r))
+					}
+				}()
+				res = ec._Query_trackerLibraryImportStats(ctx, field)
+				if res == graphql.Null {
+					atomic.AddUint32(&fs.Invalids, 1)
+				}
+				return res
+			}
+
+			rrm := func(ctx context.Context) graphql.Marshaler {
+				return ec.OperationContext.RootResolverMiddleware(ctx,
+					func(ctx context.Context) graphql.Marshaler { return innerFunc(ctx, out) })
+			}
+
+			out.Concurrently(i, func(ctx context.Context) graphql.Marshaler { return rrm(innerCtx) })
 		case "searchMetadata":
 			field := field
 
@@ -36056,6 +36273,7 @@ func (ec *executionContext) _Tracker(ctx context.Context, sel ast.SelectionSet, 
 }
 
 var trackerLibraryEntryImplementors = []string{"TrackerLibraryEntry"}
+var trackerLibraryImportStatsImplementors = []string{"TrackerLibraryImportStats"}
 
 func (ec *executionContext) _TrackerLibraryEntry(ctx context.Context, sel ast.SelectionSet, obj *model.TrackerLibraryEntry) graphql.Marshaler {
 	fields := graphql.CollectFields(ec.OperationContext, sel, trackerLibraryEntryImplementors)
@@ -36141,6 +36359,85 @@ func (ec *executionContext) _TrackerLibraryEntry(ctx context.Context, sel ast.Se
 	})
 
 	return out
+}
+
+func (ec *executionContext) _TrackerLibraryImportStats(ctx context.Context, sel ast.SelectionSet, obj *model.TrackerLibraryImportStats) graphql.Marshaler {
+	fields := graphql.CollectFields(ec.OperationContext, sel, trackerLibraryImportStatsImplementors)
+
+	out := graphql.NewFieldSet(fields)
+	deferredFieldSet := graphql.NewFieldSet(nil)
+	deferLabelToView := make(map[string]*graphql.FieldSetView)
+	for i, field := range fields {
+		switch field.Name {
+		case "__typename":
+			out.Values[i] = graphql.MarshalString("TrackerLibraryImportStats")
+		case "totalCount":
+			out.Values[i] = ec._TrackerLibraryImportStats_totalCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "inLibraryCount":
+			out.Values[i] = ec._TrackerLibraryImportStats_inLibraryCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "linkedCount":
+			out.Values[i] = ec._TrackerLibraryImportStats_linkedCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "unlinkedCount":
+			out.Values[i] = ec._TrackerLibraryImportStats_unlinkedCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		case "notInLibraryCount":
+			out.Values[i] = ec._TrackerLibraryImportStats_notInLibraryCount(ctx, field, obj)
+			if out.Values[i] == graphql.Null {
+				out.Invalids++
+			}
+		default:
+			panic("unknown field " + strconv.Quote(field.Name))
+		}
+	}
+	out.Dispatch(ctx)
+	if out.Invalids > 0 {
+		return graphql.Null
+	}
+
+	atomic.AddInt32(&ec.Deferred, int32(min(len(deferLabelToView), math.MaxInt32)))
+
+	ec.ProcessDeferredGroup(graphql.DeferredGroup{
+		Defers:   deferLabelToView,
+		Path:     graphql.GetPath(ctx),
+		FieldSet: deferredFieldSet,
+		Context:  ctx,
+	})
+
+	return out
+}
+
+func (ec *executionContext) _TrackerLibraryImportStats_notInLibraryCount(ctx context.Context, field graphql.CollectedField, obj *model.TrackerLibraryImportStats) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TrackerLibraryImportStats_notInLibraryCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.NotInLibraryCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, int32(v))
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TrackerLibraryImportStats_notInLibraryCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TrackerLibraryImportStats", field, false, false, errors.New("field of type Int does not have child fields"))
 }
 
 var trackerStatusMapImplementors = []string{"TrackerStatusMap"}
@@ -38406,6 +38703,16 @@ func (ec *executionContext) marshalNTrackerLibraryEntry2ᚖtsunaguᚋbackendᚋi
 		return graphql.Null
 	}
 	return ec._TrackerLibraryEntry(ctx, sel, v)
+}
+
+func (ec *executionContext) marshalTrackerLibraryImportStats(ctx context.Context, sel ast.SelectionSet, v *model.TrackerLibraryImportStats) graphql.Marshaler {
+	if v == nil {
+		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
+			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")
+		}
+		return graphql.Null
+	}
+	return ec._TrackerLibraryImportStats(ctx, sel, v)
 }
 
 func (ec *executionContext) marshalNTrackerStatusMap2ᚕᚖtsunaguᚋbackendᚋinternalᚋapiᚋgraphᚋmodelᚐTrackerStatusMapᚄ(ctx context.Context, sel ast.SelectionSet, v []*model.TrackerStatusMap) graphql.Marshaler {
