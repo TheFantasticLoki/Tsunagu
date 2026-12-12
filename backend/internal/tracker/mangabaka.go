@@ -249,7 +249,12 @@ func (m *MangaBaka) do(req *http.Request, out any) error {
 		return err
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	// 8 MiB gives headroom for the v2 library payload with schema=full while
+	// still guarding against an unbounded response body.
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	if err != nil {
+		return err
+	}
 	if resp.StatusCode == http.StatusUnauthorized {
 		return ErrReauth
 	}
@@ -462,6 +467,7 @@ func (m *MangaBaka) ListLibrary(ctx context.Context, auth Auth, contentType stri
 		qv := u.Query()
 		qv.Set("limit", "100")
 		qv.Set("page", strconv.Itoa(page))
+		qv.Set("schema", "full")
 		if len(wanted) > 0 {
 			states := make([]string, 0, len(wanted))
 			for s := range wanted {
