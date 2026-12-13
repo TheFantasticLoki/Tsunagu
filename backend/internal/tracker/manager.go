@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -243,7 +244,7 @@ func (m *Manager) ListLibraryImportStats(ctx context.Context, key, contentType s
 // contentTypeToDB maps a frontend-facing content type string ("MANGA", "ANIME",
 // "NOVEL") to the value stored in the database ("manga", "anime", "novel").
 func contentTypeToDB(ct string) (string, error) {
-	switch ct {
+	switch strings.ToUpper(ct) {
 	case "MANGA":
 		return "manga", nil
 	case "ANIME":
@@ -395,7 +396,6 @@ func (m *Manager) SyncMediaProgress(ctx context.Context, mediaID int64) {
 				log.Printf("tracker sync: media %d <- %s pulled progress %.1f (local was %.1f)",
 					mediaID, acct.TrackerType, t.LastChapterRead, maxRead)
 			}
-			maxRead = t.LastChapterRead
 		}
 
 		if maxRead > t.LastChapterRead {
