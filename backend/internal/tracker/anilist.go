@@ -308,6 +308,7 @@ const alListCollectionDoc = `query($userName: String, $type: MediaType, $statusI
           format
           status
           title { romaji english native }
+          synonyms
           coverImage { large }
         }
       }
@@ -396,12 +397,17 @@ func (a *AniList) ListLibrary(ctx context.Context, auth Auth, contentType string
 						aliases = append(aliases, a)
 					}
 				}
+				native := item.Media.Title.Native
+				if native != "" && native != item.Media.title() && !contains(aliases, native) {
+					aliases = append(aliases, native)
+				}
 
 				entries = append(entries, LibraryEntry{
 					RemoteID:      strconv.Itoa(item.Media.ID),
 					Title:         item.Media.title(),
 					TitleRomaji:   item.Media.Title.Romaji,
 					TitleEnglish:  item.Media.Title.English,
+					TitleNative:   native,
 					Aliases:       aliases,
 					Status:        status,
 					Progress:      item.Progress,

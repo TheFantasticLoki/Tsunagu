@@ -101,6 +101,7 @@ type LibraryEntry struct {
 	Title         string
 	TitleRomaji   string
 	TitleEnglish  string
+	TitleNative   string
 	Aliases       []string
 	Status        string
 	Progress      float64

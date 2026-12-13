@@ -845,6 +845,7 @@ type ComplexityRoot struct {
 		Status        func(childComplexity int) int
 		Title         func(childComplexity int) int
 		TitleEnglish  func(childComplexity int) int
+		TitleNative   func(childComplexity int) int
 		TitleRomaji   func(childComplexity int) int
 		TotalChapters func(childComplexity int) int
 		URL           func(childComplexity int) int
@@ -5355,6 +5356,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TrackerLibraryEntry.TitleEnglish(childComplexity), true
+	case "TrackerLibraryEntry.titleNative":
+		if e.ComplexityRoot.TrackerLibraryEntry.TitleNative == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TrackerLibraryEntry.TitleNative(childComplexity), true
 	case "TrackerLibraryEntry.titleRomaji":
 		if e.ComplexityRoot.TrackerLibraryEntry.TitleRomaji == nil {
 			break
@@ -6893,6 +6900,8 @@ func (ec *executionContext) childFields_TrackerLibraryEntry(ctx context.Context,
 		return ec.fieldContext_TrackerLibraryEntry_titleRomaji(ctx, field)
 	case "titleEnglish":
 		return ec.fieldContext_TrackerLibraryEntry_titleEnglish(ctx, field)
+	case "titleNative":
+		return ec.fieldContext_TrackerLibraryEntry_titleNative(ctx, field)
 	case "aliases":
 		return ec.fieldContext_TrackerLibraryEntry_aliases(ctx, field)
 	case "status":
@@ -26336,6 +26345,29 @@ func (ec *executionContext) fieldContext_TrackerLibraryEntry_titleEnglish(_ cont
 	return graphql.NewScalarFieldContext("TrackerLibraryEntry", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _TrackerLibraryEntry_titleNative(ctx context.Context, field graphql.CollectedField, obj *model.TrackerLibraryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TrackerLibraryEntry_titleNative(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.TitleNative, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v *string) graphql.Marshaler {
+			return ec.marshalOString2ᚖstring(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TrackerLibraryEntry_titleNative(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TrackerLibraryEntry", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _TrackerLibraryEntry_aliases(ctx context.Context, field graphql.CollectedField, obj *model.TrackerLibraryEntry) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -36395,6 +36427,11 @@ func (ec *executionContext) _TrackerLibraryEntry(ctx context.Context, sel ast.Se
 			}
 		case "titleEnglish":
 			out.Values[i] = ec._TrackerLibraryEntry_titleEnglish(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "titleNative":
+			out.Values[i] = ec._TrackerLibraryEntry_titleNative(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}

@@ -229,6 +229,10 @@ func toTrackerLibraryEntry(e tracker.LibraryEntry) *model.TrackerLibraryEntry {
 		v := e.TitleEnglish
 		m.TitleEnglish = &v
 	}
+	if e.TitleNative != "" {
+		v := e.TitleNative
+		m.TitleNative = &v
+	}
 	if u := proxyImageURL(e.CoverURL); u != "" {
 		m.CoverURL = &u
 	}
