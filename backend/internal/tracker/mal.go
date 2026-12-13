@@ -427,9 +427,7 @@ func (m *MAL) Push(ctx context.Context, a Auth, t Track) (Track, error) {
 	} else {
 		form.Set("num_chapters_read", strconv.Itoa(int(t.LastChapterRead+0.5)))
 	}
-	if t.Status == StatusRereading {
-		form.Set("is_rereading", "true")
-	}
+	form.Set("is_rereading", strconv.FormatBool(t.Status == StatusRereading))
 	if err := m.patch(ctx, a.AccessToken, fmt.Sprintf("/%s/%s/my_list_status", kind, id), form, nil); err != nil {
 		return Track{}, err
 	}

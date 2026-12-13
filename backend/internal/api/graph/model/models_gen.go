@@ -866,11 +866,11 @@ type TrackerLibraryEntry struct {
 }
 
 type TrackerLibraryImportStats struct {
-	TotalCount         int `json:"totalCount"`
-	InLibraryCount     int `json:"inLibraryCount"`
-	LinkedCount        int `json:"linkedCount"`
-	UnlinkedCount      int `json:"unlinkedCount"`
-	NotInLibraryCount  int `json:"notInLibraryCount"`
+	TotalCount        int32 `json:"totalCount"`
+	InLibraryCount    int32 `json:"inLibraryCount"`
+	LinkedCount       int32 `json:"linkedCount"`
+	UnlinkedCount     int32 `json:"unlinkedCount"`
+	NotInLibraryCount int32 `json:"notInLibraryCount"`
 }
 
 type TrackerStatusMap struct {

@@ -492,58 +492,58 @@ type ComplexityRoot struct {
 	}
 
 	Query struct {
-		About                    func(childComplexity int) int
-		AuthStatus               func(childComplexity int) int
-		AutomationSettings       func(childComplexity int) int
-		AvailableExtensions      func(childComplexity int, repositoryID string) int
-		Chapter                  func(childComplexity int, id string) int
-		ChapterUpdates           func(childComplexity int, since *time.Time, limit *int32) int
-		Chapters                 func(childComplexity int, mediaID string, extensionID *string, externalID *string) int
-		CloudflareSolver         func(childComplexity int) int
-		ContentFilterRules       func(childComplexity int) int
-		DatabaseBackups          func(childComplexity int) int
-		DownloadQueue            func(childComplexity int) int
-		DownloadStatus           func(childComplexity int, mediaID string, chapterID string) int
-		DownloaderStatus         func(childComplexity int) int
-		DownloadsMoveJob         func(childComplexity int) int
-		DuplicateSuggestions     func(childComplexity int, limit *int32) int
-		DuplicateTitles          func(childComplexity int, mediaID string, limit *int32) int
-		Extensions               func(childComplexity int, repositoryID *string, query *string, contentType *model.ContentType, lang *string, installed *bool, limit *int32, offset *int32) int
-		FilterOptions            func(childComplexity int, extensionID string) int
-		Folder                   func(childComplexity int, id string) int
-		Folders                  func(childComplexity int) int
-		InstalledExtensions      func(childComplexity int) int
-		LatestUpdates            func(childComplexity int, extensionID string, page *int32) int
-		Library                  func(childComplexity int, filter *model.LibraryFilter, sort *model.LibrarySortInput, limit *int32, offset *int32) int
-		LibraryGenres            func(childComplexity int, minCount *int32) int
-		LibraryTags              func(childComplexity int, minCount *int32) int
-		LibraryUpdateStatus      func(childComplexity int) int
-		LocalSourceSearch        func(childComplexity int, query *string, page *int32) int
-		Media                    func(childComplexity int, id string) int
-		MediaAutomation          func(childComplexity int, mediaID string) int
-		MediaAutomationOverrides func(childComplexity int) int
-		MediaInFolder            func(childComplexity int, folderID string) int
-		MigrationJob             func(childComplexity int) int
-		PopularManga             func(childComplexity int, extensionID string, page *int32) int
-		ReadingProgress          func(childComplexity int, mediaID string, extensionID *string, externalID *string) int
-		ReadingSessions          func(childComplexity int, limit *int32, before *time.Time, mediaID *string) int
-		ReadingStats             func(childComplexity int, timeZone *string) int
-		RecentChapters           func(childComplexity int, since *time.Time, limit *int32) int
-		Repositories             func(childComplexity int) int
-		ResolveMedia             func(childComplexity int, extensionID string, externalID string, syncChapters *bool) int
-		Search                   func(childComplexity int, extensionID string, query string, page *int32, filters []*model.FilterInput) int
-		SearchMetadata           func(childComplexity int, query string, contentType model.ContentType, provider *string) int
-		ServerSettings           func(childComplexity int) int
-		SkipTimestamps           func(childComplexity int, chapterID string, episodeLengthMs *int32) int
-		SourcePreferences        func(childComplexity int, extensionID string) int
-		StorageInfo              func(childComplexity int) int
-		SyncNearby               func(childComplexity int) int
-		SyncStatus               func(childComplexity int) int
-		TrackSearch              func(childComplexity int, trackerKey string, query string, contentType *model.ContentType) int
-		TrackerLibrary           func(childComplexity int, trackerKey string, contentType model.ContentType, statuses []string) int
+		About                     func(childComplexity int) int
+		AuthStatus                func(childComplexity int) int
+		AutomationSettings        func(childComplexity int) int
+		AvailableExtensions       func(childComplexity int, repositoryID string) int
+		Chapter                   func(childComplexity int, id string) int
+		ChapterUpdates            func(childComplexity int, since *time.Time, limit *int32) int
+		Chapters                  func(childComplexity int, mediaID string, extensionID *string, externalID *string) int
+		CloudflareSolver          func(childComplexity int) int
+		ContentFilterRules        func(childComplexity int) int
+		DatabaseBackups           func(childComplexity int) int
+		DownloadQueue             func(childComplexity int) int
+		DownloadStatus            func(childComplexity int, mediaID string, chapterID string) int
+		DownloaderStatus          func(childComplexity int) int
+		DownloadsMoveJob          func(childComplexity int) int
+		DuplicateSuggestions      func(childComplexity int, limit *int32) int
+		DuplicateTitles           func(childComplexity int, mediaID string, limit *int32) int
+		Extensions                func(childComplexity int, repositoryID *string, query *string, contentType *model.ContentType, lang *string, installed *bool, limit *int32, offset *int32) int
+		FilterOptions             func(childComplexity int, extensionID string) int
+		Folder                    func(childComplexity int, id string) int
+		Folders                   func(childComplexity int) int
+		InstalledExtensions       func(childComplexity int) int
+		LatestUpdates             func(childComplexity int, extensionID string, page *int32) int
+		Library                   func(childComplexity int, filter *model.LibraryFilter, sort *model.LibrarySortInput, limit *int32, offset *int32) int
+		LibraryGenres             func(childComplexity int, minCount *int32) int
+		LibraryTags               func(childComplexity int, minCount *int32) int
+		LibraryUpdateStatus       func(childComplexity int) int
+		LocalSourceSearch         func(childComplexity int, query *string, page *int32) int
+		Media                     func(childComplexity int, id string) int
+		MediaAutomation           func(childComplexity int, mediaID string) int
+		MediaAutomationOverrides  func(childComplexity int) int
+		MediaInFolder             func(childComplexity int, folderID string) int
+		MigrationJob              func(childComplexity int) int
+		PopularManga              func(childComplexity int, extensionID string, page *int32) int
+		ReadingProgress           func(childComplexity int, mediaID string, extensionID *string, externalID *string) int
+		ReadingSessions           func(childComplexity int, limit *int32, before *time.Time, mediaID *string) int
+		ReadingStats              func(childComplexity int, timeZone *string) int
+		RecentChapters            func(childComplexity int, since *time.Time, limit *int32) int
+		Repositories              func(childComplexity int) int
+		ResolveMedia              func(childComplexity int, extensionID string, externalID string, syncChapters *bool) int
+		Search                    func(childComplexity int, extensionID string, query string, page *int32, filters []*model.FilterInput) int
+		SearchMetadata            func(childComplexity int, query string, contentType model.ContentType, provider *string) int
+		ServerSettings            func(childComplexity int) int
+		SkipTimestamps            func(childComplexity int, chapterID string, episodeLengthMs *int32) int
+		SourcePreferences         func(childComplexity int, extensionID string) int
+		StorageInfo               func(childComplexity int) int
+		SyncNearby                func(childComplexity int) int
+		SyncStatus                func(childComplexity int) int
+		TrackSearch               func(childComplexity int, trackerKey string, query string, contentType *model.ContentType) int
+		TrackerLibrary            func(childComplexity int, trackerKey string, contentType model.ContentType, statuses []string) int
 		TrackerLibraryImportStats func(childComplexity int, trackerKey string, contentType model.ContentType, statuses []string) int
-		Trackers                 func(childComplexity int) int
-		WebUI                    func(childComplexity int) int
+		Trackers                  func(childComplexity int) int
+		WebUI                     func(childComplexity int) int
 	}
 
 	ReadingDay struct {
@@ -836,6 +836,7 @@ type ComplexityRoot struct {
 	}
 
 	TrackerLibraryEntry struct {
+		Aliases       func(childComplexity int) int
 		CoverURL      func(childComplexity int) int
 		MediaType     func(childComplexity int) int
 		Progress      func(childComplexity int) int
@@ -847,6 +848,14 @@ type ComplexityRoot struct {
 		TitleRomaji   func(childComplexity int) int
 		TotalChapters func(childComplexity int) int
 		URL           func(childComplexity int) int
+	}
+
+	TrackerLibraryImportStats struct {
+		InLibraryCount    func(childComplexity int) int
+		LinkedCount       func(childComplexity int) int
+		NotInLibraryCount func(childComplexity int) int
+		TotalCount        func(childComplexity int) int
+		UnlinkedCount     func(childComplexity int) int
 	}
 
 	TrackerStatusMap struct {
@@ -5292,6 +5301,12 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 
 		return e.ComplexityRoot.Tracker.Username(childComplexity), true
 
+	case "TrackerLibraryEntry.aliases":
+		if e.ComplexityRoot.TrackerLibraryEntry.Aliases == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TrackerLibraryEntry.Aliases(childComplexity), true
 	case "TrackerLibraryEntry.coverUrl":
 		if e.ComplexityRoot.TrackerLibraryEntry.CoverURL == nil {
 			break
@@ -5358,6 +5373,37 @@ func (e *executableSchema) Complexity(ctx context.Context, typeName, field strin
 		}
 
 		return e.ComplexityRoot.TrackerLibraryEntry.URL(childComplexity), true
+
+	case "TrackerLibraryImportStats.inLibraryCount":
+		if e.ComplexityRoot.TrackerLibraryImportStats.InLibraryCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TrackerLibraryImportStats.InLibraryCount(childComplexity), true
+	case "TrackerLibraryImportStats.linkedCount":
+		if e.ComplexityRoot.TrackerLibraryImportStats.LinkedCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TrackerLibraryImportStats.LinkedCount(childComplexity), true
+	case "TrackerLibraryImportStats.notInLibraryCount":
+		if e.ComplexityRoot.TrackerLibraryImportStats.NotInLibraryCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TrackerLibraryImportStats.NotInLibraryCount(childComplexity), true
+	case "TrackerLibraryImportStats.totalCount":
+		if e.ComplexityRoot.TrackerLibraryImportStats.TotalCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TrackerLibraryImportStats.TotalCount(childComplexity), true
+	case "TrackerLibraryImportStats.unlinkedCount":
+		if e.ComplexityRoot.TrackerLibraryImportStats.UnlinkedCount == nil {
+			break
+		}
+
+		return e.ComplexityRoot.TrackerLibraryImportStats.UnlinkedCount(childComplexity), true
 
 	case "TrackerStatusMap.remoteKey":
 		if e.ComplexityRoot.TrackerStatusMap.RemoteKey == nil {
@@ -6847,6 +6893,8 @@ func (ec *executionContext) childFields_TrackerLibraryEntry(ctx context.Context,
 		return ec.fieldContext_TrackerLibraryEntry_titleRomaji(ctx, field)
 	case "titleEnglish":
 		return ec.fieldContext_TrackerLibraryEntry_titleEnglish(ctx, field)
+	case "aliases":
+		return ec.fieldContext_TrackerLibraryEntry_aliases(ctx, field)
 	case "status":
 		return ec.fieldContext_TrackerLibraryEntry_status(ctx, field)
 	case "progress":
@@ -9429,7 +9477,7 @@ func (ec *executionContext) field_Query_trackSearch_args(ctx context.Context, ra
 	return args, nil
 }
 
-func (ec *executionContext) field_Query_trackerLibrary_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+func (ec *executionContext) field_Query_trackerLibraryImportStats_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "trackerKey",
@@ -9459,7 +9507,7 @@ func (ec *executionContext) field_Query_trackerLibrary_args(ctx context.Context,
 	return args, nil
 }
 
-func (ec *executionContext) field_Query_trackerLibraryImportStats_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
+func (ec *executionContext) field_Query_trackerLibrary_args(ctx context.Context, rawArgs map[string]any) (map[string]any, error) {
 	var err error
 	args := map[string]any{}
 	arg0, err := graphql.ProcessArgField(ctx, rawArgs, "trackerKey",
@@ -21188,7 +21236,7 @@ func (ec *executionContext) _Query_trackerLibraryImportStats(ctx context.Context
 		},
 		nil,
 		func(ctx context.Context, selections ast.SelectionSet, v *model.TrackerLibraryImportStats) graphql.Marshaler {
-			return ec.marshalTrackerLibraryImportStats(ctx, selections, v)
+			return ec.marshalNTrackerLibraryImportStats2ᚖtsunaguᚋbackendᚋinternalᚋapiᚋgraphᚋmodelᚐTrackerLibraryImportStats(ctx, selections, v)
 		},
 		true,
 		true,
@@ -26288,6 +26336,29 @@ func (ec *executionContext) fieldContext_TrackerLibraryEntry_titleEnglish(_ cont
 	return graphql.NewScalarFieldContext("TrackerLibraryEntry", field, false, false, errors.New("field of type String does not have child fields"))
 }
 
+func (ec *executionContext) _TrackerLibraryEntry_aliases(ctx context.Context, field graphql.CollectedField, obj *model.TrackerLibraryEntry) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TrackerLibraryEntry_aliases(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.Aliases, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v []string) graphql.Marshaler {
+			return ec.marshalOString2ᚕstringᚄ(ctx, selections, v)
+		},
+		true,
+		false,
+	)
+}
+func (ec *executionContext) fieldContext_TrackerLibraryEntry_aliases(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TrackerLibraryEntry", field, false, false, errors.New("field of type String does not have child fields"))
+}
+
 func (ec *executionContext) _TrackerLibraryEntry_status(ctx context.Context, field graphql.CollectedField, obj *model.TrackerLibraryEntry) (ret graphql.Marshaler) {
 	return graphql.ResolveField(
 		ctx,
@@ -26461,8 +26532,8 @@ func (ec *executionContext) _TrackerLibraryImportStats_totalCount(ctx context.Co
 			return obj.TotalCount, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
-			return ec.marshalNInt2int32(ctx, selections, int32(v))
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
 		},
 		true,
 		true,
@@ -26484,8 +26555,8 @@ func (ec *executionContext) _TrackerLibraryImportStats_inLibraryCount(ctx contex
 			return obj.InLibraryCount, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
-			return ec.marshalNInt2int32(ctx, selections, int32(v))
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
 		},
 		true,
 		true,
@@ -26507,8 +26578,8 @@ func (ec *executionContext) _TrackerLibraryImportStats_linkedCount(ctx context.C
 			return obj.LinkedCount, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
-			return ec.marshalNInt2int32(ctx, selections, int32(v))
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
 		},
 		true,
 		true,
@@ -26530,14 +26601,37 @@ func (ec *executionContext) _TrackerLibraryImportStats_unlinkedCount(ctx context
 			return obj.UnlinkedCount, nil
 		},
 		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
-			return ec.marshalNInt2int32(ctx, selections, int32(v))
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
 		},
 		true,
 		true,
 	)
 }
 func (ec *executionContext) fieldContext_TrackerLibraryImportStats_unlinkedCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
+	return graphql.NewScalarFieldContext("TrackerLibraryImportStats", field, false, false, errors.New("field of type Int does not have child fields"))
+}
+
+func (ec *executionContext) _TrackerLibraryImportStats_notInLibraryCount(ctx context.Context, field graphql.CollectedField, obj *model.TrackerLibraryImportStats) (ret graphql.Marshaler) {
+	return graphql.ResolveField(
+		ctx,
+		ec.OperationContext,
+		field,
+		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
+			return ec.fieldContext_TrackerLibraryImportStats_notInLibraryCount(ctx, field)
+		},
+		func(ctx context.Context) (any, error) {
+			return obj.NotInLibraryCount, nil
+		},
+		nil,
+		func(ctx context.Context, selections ast.SelectionSet, v int32) graphql.Marshaler {
+			return ec.marshalNInt2int32(ctx, selections, v)
+		},
+		true,
+		true,
+	)
+}
+func (ec *executionContext) fieldContext_TrackerLibraryImportStats_notInLibraryCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
 	return graphql.NewScalarFieldContext("TrackerLibraryImportStats", field, false, false, errors.New("field of type Int does not have child fields"))
 }
 
@@ -36273,7 +36367,6 @@ func (ec *executionContext) _Tracker(ctx context.Context, sel ast.SelectionSet, 
 }
 
 var trackerLibraryEntryImplementors = []string{"TrackerLibraryEntry"}
-var trackerLibraryImportStatsImplementors = []string{"TrackerLibraryImportStats"}
 
 func (ec *executionContext) _TrackerLibraryEntry(ctx context.Context, sel ast.SelectionSet, obj *model.TrackerLibraryEntry) graphql.Marshaler {
 	fields := graphql.CollectFields(ec.OperationContext, sel, trackerLibraryEntryImplementors)
@@ -36302,6 +36395,11 @@ func (ec *executionContext) _TrackerLibraryEntry(ctx context.Context, sel ast.Se
 			}
 		case "titleEnglish":
 			out.Values[i] = ec._TrackerLibraryEntry_titleEnglish(ctx, field, obj)
+			if out.Values[i] == graphql.RequiredNull {
+				out.Invalids++
+			}
+		case "aliases":
+			out.Values[i] = ec._TrackerLibraryEntry_aliases(ctx, field, obj)
 			if out.Values[i] == graphql.RequiredNull {
 				out.Invalids++
 			}
@@ -36361,6 +36459,8 @@ func (ec *executionContext) _TrackerLibraryEntry(ctx context.Context, sel ast.Se
 	return out
 }
 
+var trackerLibraryImportStatsImplementors = []string{"TrackerLibraryImportStats"}
+
 func (ec *executionContext) _TrackerLibraryImportStats(ctx context.Context, sel ast.SelectionSet, obj *model.TrackerLibraryImportStats) graphql.Marshaler {
 	fields := graphql.CollectFields(ec.OperationContext, sel, trackerLibraryImportStatsImplementors)
 
@@ -36415,29 +36515,6 @@ func (ec *executionContext) _TrackerLibraryImportStats(ctx context.Context, sel 
 	})
 
 	return out
-}
-
-func (ec *executionContext) _TrackerLibraryImportStats_notInLibraryCount(ctx context.Context, field graphql.CollectedField, obj *model.TrackerLibraryImportStats) (ret graphql.Marshaler) {
-	return graphql.ResolveField(
-		ctx,
-		ec.OperationContext,
-		field,
-		func(ctx context.Context, field graphql.CollectedField) (*graphql.FieldContext, error) {
-			return ec.fieldContext_TrackerLibraryImportStats_notInLibraryCount(ctx, field)
-		},
-		func(ctx context.Context) (any, error) {
-			return obj.NotInLibraryCount, nil
-		},
-		nil,
-		func(ctx context.Context, selections ast.SelectionSet, v int) graphql.Marshaler {
-			return ec.marshalNInt2int32(ctx, selections, int32(v))
-		},
-		true,
-		true,
-	)
-}
-func (ec *executionContext) fieldContext_TrackerLibraryImportStats_notInLibraryCount(_ context.Context, field graphql.CollectedField) (fc *graphql.FieldContext, err error) {
-	return graphql.NewScalarFieldContext("TrackerLibraryImportStats", field, false, false, errors.New("field of type Int does not have child fields"))
 }
 
 var trackerStatusMapImplementors = []string{"TrackerStatusMap"}
@@ -38705,7 +38782,7 @@ func (ec *executionContext) marshalNTrackerLibraryEntry2ᚖtsunaguᚋbackendᚋi
 	return ec._TrackerLibraryEntry(ctx, sel, v)
 }
 
-func (ec *executionContext) marshalTrackerLibraryImportStats(ctx context.Context, sel ast.SelectionSet, v *model.TrackerLibraryImportStats) graphql.Marshaler {
+func (ec *executionContext) marshalNTrackerLibraryImportStats2ᚖtsunaguᚋbackendᚋinternalᚋapiᚋgraphᚋmodelᚐTrackerLibraryImportStats(ctx context.Context, sel ast.SelectionSet, v *model.TrackerLibraryImportStats) graphql.Marshaler {
 	if v == nil {
 		if !graphql.HasFieldError(ctx, graphql.GetFieldContext(ctx)) {
 			graphql.AddErrorf(ctx, "the requested element is null which the schema does not allow")

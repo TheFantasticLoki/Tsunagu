@@ -2335,11 +2335,11 @@ func (r *queryResolver) TrackerLibraryImportStats(ctx context.Context, trackerKe
 		return nil, err
 	}
 	return &model.TrackerLibraryImportStats{
-		TotalCount:         stats.TotalCount,
-		InLibraryCount:     stats.InLibraryCount,
-		LinkedCount:        stats.LinkedCount,
-		UnlinkedCount:      stats.UnlinkedCount,
-		NotInLibraryCount:  stats.NotInLibraryCount,
+		TotalCount:        int32(stats.TotalCount),
+		InLibraryCount:    int32(stats.InLibraryCount),
+		LinkedCount:       int32(stats.LinkedCount),
+		UnlinkedCount:     int32(stats.UnlinkedCount),
+		NotInLibraryCount: int32(stats.NotInLibraryCount),
 	}, nil
 }
 
