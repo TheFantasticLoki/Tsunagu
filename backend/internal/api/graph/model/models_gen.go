@@ -855,6 +855,7 @@ type TrackerLibraryEntry struct {
 	Title         string   `json:"title"`
 	TitleRomaji   *string  `json:"titleRomaji,omitempty"`
 	TitleEnglish  *string  `json:"titleEnglish,omitempty"`
+	TitleNative   *string  `json:"titleNative,omitempty"`
 	Aliases       []string `json:"aliases,omitempty"`
 	Status        string   `json:"status"`
 	Progress      float64  `json:"progress"`
