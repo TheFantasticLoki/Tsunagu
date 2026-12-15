@@ -11,16 +11,12 @@ import (
 	"tsunagu/backend/internal/db/sqlcgen"
 )
 
-// Fetch is how to fetch one chapter: the chapter's own ID and naming, and the source entry and chapter
-// to ask for it.
 type Fetch = sqlcgen.GetChapterDownloadContextRow
 
 // ErrNoSource means no source of the chapter's title can be asked for it.
 var ErrNoSource = errors.New("no installed source has this chapter")
 
-// Serving decides where a chapter is fetched from. Its own source, normally. When that can't serve it,
-// the same chapter on the title's other sources, in their order; the chapter then keeps coming from the
-// source that worked for a while, so its pages don't mix sources mid-read.
+// Serving decides which source a chapter is fetched from.
 type Serving struct {
 	q        *sqlcgen.Queries
 	mu       sync.Mutex
@@ -84,8 +80,6 @@ func (s *Serving) own(ctx context.Context, chapterID int64) (Fetch, bool, error)
 	return f, err == nil, err
 }
 
-// alternates lists the same chapter on the title's other sources, best first, each kept under the
-// chapter's own identity and naming so what is fetched lands where the chapter's would.
 func (s *Serving) alternates(ctx context.Context, chapterID int64, own Fetch, haveOwn bool) ([]Fetch, error) {
 	rows, err := s.q.ListChapterAlternates(ctx, chapterID)
 	if err != nil || len(rows) == 0 {
@@ -114,8 +108,6 @@ func (s *Serving) alternates(ctx context.Context, chapterID int64, own Fetch, ha
 	return out, nil
 }
 
-// Candidates lists every way to fetch a chapter, best first: the source serving it if that isn't its
-// own, its own source, then the same chapter on the title's other sources.
 func (s *Serving) Candidates(ctx context.Context, chapterID int64) ([]Fetch, error) {
 	own, haveOwn, err := s.own(ctx, chapterID)
 	if err != nil {
@@ -136,7 +128,17 @@ func (s *Serving) Candidates(ctx context.Context, chapterID int64) ([]Fetch, err
 	if len(out) == 0 {
 		return nil, fmt.Errorf("chapter %d: %w", chapterID, ErrNoSource)
 	}
-	return out, nil
+	// The remembered source is also the chapter's own or one of its alternates; each is tried once.
+	seen := make(map[[3]string]bool, len(out))
+	uniq := out[:0]
+	for _, f := range out {
+		k := [3]string{f.ExtensionPackageName, f.SourceEntryID, f.SourceChapterID}
+		if !seen[k] {
+			seen[k] = true
+			uniq = append(uniq, f)
+		}
+	}
+	return uniq, nil
 }
 
 // Current is how a chapter is being fetched now: the source serving it instead of its own, else its own.
@@ -160,8 +162,6 @@ func (s *Serving) Worked(chapterID int64, f Fetch) {
 	s.remember(chapterID, f)
 }
 
-// Try fetches a chapter with fn: from the source serving it, its own source, or failing those the same
-// chapter on the title's other sources. The other sources are only looked up when needed.
 func Try[T any](ctx context.Context, s *Serving, chapterID int64, fn func(Fetch) (T, error)) (T, Fetch, error) {
 	var zero T
 	var firstErr error

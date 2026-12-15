@@ -13,12 +13,9 @@ var watchWait = 25 * time.Second
 
 var compactEvery = 10 * time.Minute
 
-// unpairedAfter is how long a peer must keep refusing this one's token before it counts as unpaired, which
-// covers the moment after pairing when the other side hasn't saved this one's token yet.
+// Covers the gap after pairing before the peer has saved this node's token.
 var unpairedAfter = time.Minute
 
-// Run captures local changes every interval, keeps one watcher per paired instance so remote changes
-// arrive within seconds, and fetches missing library titles after remote changes or every idle.
 func (e *Engine) Run(ctx context.Context, client *http.Client, interval, idle time.Duration) {
 	tick := time.NewTicker(interval)
 	defer tick.Stop()
@@ -56,6 +53,12 @@ func (e *Engine) Run(ctx context.Context, client *http.Client, interval, idle ti
 			log.Printf("moku-sync: list peers: %v", err)
 			continue
 		}
+		// With nothing paired there is no one to push to, so local changes are gathered at the idle pace.
+		if len(peers) == 0 {
+			tick.Reset(idle)
+		} else {
+			tick.Reset(interval)
+		}
 		live := map[string]bool{}
 		for i, p := range peers {
 			if e.yields(nodes[i]) {
@@ -69,8 +72,8 @@ func (e *Engine) Run(ctx context.Context, client *http.Client, interval, idle ti
 				watchers[key] = stop
 				go e.watch(wctx, p, nodes[i], interval)
 			}
-			// A watcher only learns of remote changes; local ones are pushed right away.
-			if n > 0 {
+			// Local changes are pushed right away; an unreachable peer gets them from its watcher's next exchange.
+			if _, failing := e.failing.Load(nodes[i]); n > 0 && !failing {
 				if err := e.SyncWith(ctx, p, nodes[i]); err != nil && ctx.Err() == nil {
 					log.Printf("moku-sync: push to %s: %v", p.Address, err)
 				}
@@ -109,8 +112,7 @@ func (e *Engine) Run(ctx context.Context, client *http.Client, interval, idle ti
 // Wake makes the runner sync with every paired instance now, for when the app returns to the foreground.
 func (e *Engine) Wake() { e.wake.broadcast() }
 
-// yields skips dialing a peer that is already watching this instance: one held exchange carries changes both
-// ways. When both dial, the higher node ID gives way, so exactly one connection remains.
+// When both dial, the higher node ID gives way so only one connection remains.
 func (e *Engine) yields(node string) bool {
 	if !e.watchers.watching(node) {
 		return false
@@ -151,7 +153,12 @@ func (e *Engine) watch(ctx context.Context, p HTTPPeer, node string, interval ti
 		if err != nil {
 			// Peers are often asleep or away; log once per outage, not on every retry.
 			if !failing {
-				log.Printf("moku-sync: watch %s: %v", p.Address, err)
+				// A paired device being closed or asleep is normal; the pairing screen is where setup advice helps.
+				cause := err
+				if ue := (*unreachableError)(nil); errors.As(err, &ue) {
+					cause = ue.err
+				}
+				log.Printf("moku-sync: %s is offline, syncing when it's back (%v)", p.Address, cause)
 				e.unreachable.Add(1)
 				e.failing.Store(node, true)
 			}

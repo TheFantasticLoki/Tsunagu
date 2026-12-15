@@ -1,5 +1,3 @@
-// Package webui serves the Moku WebUI at / and, unless a custom build is configured, downloads it
-// from Moku's GitHub releases and keeps it up to date.
 package webui
 
 import (
@@ -29,6 +27,7 @@ const (
 	assetPrefix   = "moku-webui-"
 	assetSuffix   = ".zip"
 	currentFile   = "current"
+	checkedFile   = "last-check" // when releases were last checked, so a restart doesn't check again
 	checkInterval = 24 * time.Hour
 	retryInterval = time.Hour
 
@@ -103,12 +102,17 @@ func New(opt Options) *Manager {
 		} else {
 			m.served.Store(s)
 		}
-	} else if v, err := os.ReadFile(filepath.Join(opt.Root, currentFile)); err == nil {
-		version := strings.TrimSpace(string(v))
-		if m.compatible(version) {
-			if s, err := openSite(filepath.Join(opt.Root, version), version); err == nil {
-				m.served.Store(s)
-				m.st.Version = version
+	} else {
+		if b, err := os.ReadFile(filepath.Join(opt.Root, checkedFile)); err == nil {
+			m.st.LastChecked, _ = time.Parse(time.RFC3339, strings.TrimSpace(string(b)))
+		}
+		if v, err := os.ReadFile(filepath.Join(opt.Root, currentFile)); err == nil {
+			version := strings.TrimSpace(string(v))
+			if m.compatible(version) {
+				if s, err := openSite(filepath.Join(opt.Root, version), version); err == nil {
+					m.served.Store(s)
+					m.st.Version = version
+				}
 			}
 		}
 	}
@@ -159,6 +163,8 @@ func (m *Manager) Run(ctx context.Context) {
 				if _, err := m.Update(ctx); err != nil {
 					log.Printf("webui: %v", err)
 				}
+			} else if left := checkInterval - time.Since(st.LastChecked); left > 0 {
+				wait = left
 			}
 			if st := m.Status(); st.Version == "" || st.Error != "" {
 				wait = retryInterval
@@ -182,6 +188,9 @@ func (m *Manager) Update(ctx context.Context) (Status, error) {
 	defer m.update.Unlock()
 	m.setStatus(func(s *Status) { s.Updating = true })
 	err := m.updateLocked(ctx)
+	if err == nil {
+		_ = os.WriteFile(filepath.Join(m.opt.Root, checkedFile), []byte(time.Now().Format(time.RFC3339)), 0o644)
+	}
 	m.setStatus(func(s *Status) {
 		s.Updating = false
 		s.LastChecked = time.Now()
@@ -277,8 +286,6 @@ func (m *Manager) compatible(version string) bool {
 	return safeVersion.MatchString(version) && (m.opt.MinVersion == "" || !versionLess(version, m.opt.MinVersion))
 }
 
-// versionLess compares dotted numeric versions (0.15.2 < 0.16.0 < 0.16.10); a non-numeric part
-// compares as text, and missing parts count as zero.
 func versionLess(a, b string) bool {
 	as, bs := strings.Split(a, "."), strings.Split(b, ".")
 	for i := 0; i < max(len(as), len(bs)); i++ {
@@ -388,8 +395,6 @@ func (m *Manager) download(ctx context.Context, rel release) (string, error) {
 	return f.Name(), nil
 }
 
-// extract unpacks zipPath into dir and returns the folder holding index.html: dir itself, or the
-// single folder the zip wraps everything in.
 func extract(zipPath, dir string) (string, error) {
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {

@@ -1,6 +1,5 @@
 -- name: InsertSourceMedia :one
--- A new title, created from its first source. sync_key is set here, not afterwards: the library
--- trigger reads it when the row is inserted.
+-- A new title from its first source; sync_key is set here because the library trigger reads it on insert.
 INSERT INTO media (
     extension_id, extension_name, external_id, content_type, title, cover_path,
     description, status, author, artist, details_fetched_at, sync_key
@@ -136,3 +135,26 @@ DELETE FROM media WHERE id = ?;
 
 -- name: RenameLocalMedia :one
 UPDATE media SET title = ?, external_id = ? WHERE id = ? RETURNING *;
+
+-- name: PruneBrowsedMedia :many
+-- Titles that were only ever browsed: outside the library, nothing recorded against them, untouched for 30 days.
+DELETE FROM media WHERE id IN (
+    SELECT m.id FROM media m
+    WHERE m.added_at IS NULL
+      AND m.external_id NOT LIKE 'local:%'
+      AND COALESCE(m.last_viewed_at, m.updated_at) < datetime('now', '-30 days')
+      AND NOT EXISTS (SELECT 1 FROM reading_progress x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM reading_sessions x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM tracker_links x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM metadata_links x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM media_folders x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM media_automation x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM media_sync_aliases x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM chapters c WHERE c.media_id = m.id AND c.bookmarked)
+      AND NOT EXISTS (SELECT 1 FROM chapters c JOIN downloads d ON d.chapter_id = c.id WHERE c.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM chapters c JOIN manga_pages x ON x.chapter_id = c.id WHERE c.media_id = m.id AND x.local_path != '')
+      AND NOT EXISTS (SELECT 1 FROM chapters c JOIN novel_chapter_content x ON x.chapter_id = c.id WHERE c.media_id = m.id AND x.local_path != '')
+      AND NOT EXISTS (SELECT 1 FROM chapters c JOIN anime_episode_streams x ON x.chapter_id = c.id WHERE c.media_id = m.id AND x.local_path != '')
+    LIMIT 500
+)
+RETURNING id;

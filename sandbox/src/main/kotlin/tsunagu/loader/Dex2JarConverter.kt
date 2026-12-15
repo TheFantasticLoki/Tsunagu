@@ -13,15 +13,9 @@ import java.util.UUID
 
 class Dex2JarConversionException(message: String) : Exception(message)
 
-/**
- * Turns an extension's APK into a jar the JVM can load. Converting is slow and takes a lot of memory for a
- * moment, so converted jars are kept in [cacheDir] by the APK's contents and this sandbox build: an
- * extension is converted once, not on every start of the sandbox.
- */
 object Dex2JarConverter {
     private val logger = KotlinLogging.logger {}
 
-    /** Where converted jars are kept between runs; without one each conversion goes to a temporary file. */
     @Volatile
     var cacheDir: File? = null
 
@@ -61,7 +55,6 @@ object Dex2JarConverter {
         }
     }
 
-    /** Deletes converted jars of APKs that aren't among [apks] any more, or of an older sandbox build. */
     fun prune(apks: Collection<File>) {
         val dir = cacheDir ?: return
         val keep = apks.mapNotNull { f -> runCatching { cacheName(f.readBytes()) }.getOrNull() }.toSet()
@@ -84,7 +77,7 @@ object Dex2JarConverter {
         return outputJar.toFile()
     }
 
-    /** Converts into [outputJar], which must not exist yet; false when dex2jar reported errors. */
+    // outputJar must not exist yet.
     private fun convertTo(apk: ByteArray, outputJar: Path): Boolean {
         val reader = MultiDexFileReader.open(apk)
         val handler = BaksmaliBaseDexExceptionHandler()

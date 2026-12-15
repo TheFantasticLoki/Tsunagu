@@ -315,8 +315,7 @@ type InsertSourceMediaParams struct {
 	SyncKey       sql.NullString `json:"sync_key"`
 }
 
-// A new title, created from its first source. sync_key is set here, not afterwards: the library
-// trigger reads it when the row is inserted.
+// A new title from its first source; sync_key is set here because the library trigger reads it on insert.
 func (q *Queries) InsertSourceMedia(ctx context.Context, arg InsertSourceMediaParams) (Medium, error) {
 	row := q.db.QueryRowContext(ctx, insertSourceMedia,
 		arg.ExtensionID,
@@ -579,6 +578,53 @@ UPDATE media SET chapters_synced_at = CURRENT_TIMESTAMP WHERE id = ?
 func (q *Queries) MarkChaptersSynced(ctx context.Context, id int64) error {
 	_, err := q.db.ExecContext(ctx, markChaptersSynced, id)
 	return err
+}
+
+const pruneBrowsedMedia = `-- name: PruneBrowsedMedia :many
+DELETE FROM media WHERE id IN (
+    SELECT m.id FROM media m
+    WHERE m.added_at IS NULL
+      AND m.external_id NOT LIKE 'local:%'
+      AND COALESCE(m.last_viewed_at, m.updated_at) < datetime('now', '-30 days')
+      AND NOT EXISTS (SELECT 1 FROM reading_progress x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM reading_sessions x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM tracker_links x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM metadata_links x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM media_folders x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM media_automation x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM media_sync_aliases x WHERE x.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM chapters c WHERE c.media_id = m.id AND c.bookmarked)
+      AND NOT EXISTS (SELECT 1 FROM chapters c JOIN downloads d ON d.chapter_id = c.id WHERE c.media_id = m.id)
+      AND NOT EXISTS (SELECT 1 FROM chapters c JOIN manga_pages x ON x.chapter_id = c.id WHERE c.media_id = m.id AND x.local_path != '')
+      AND NOT EXISTS (SELECT 1 FROM chapters c JOIN novel_chapter_content x ON x.chapter_id = c.id WHERE c.media_id = m.id AND x.local_path != '')
+      AND NOT EXISTS (SELECT 1 FROM chapters c JOIN anime_episode_streams x ON x.chapter_id = c.id WHERE c.media_id = m.id AND x.local_path != '')
+    LIMIT 500
+)
+RETURNING id
+`
+
+// Titles that were only ever browsed: outside the library, nothing recorded against them, untouched for 30 days.
+func (q *Queries) PruneBrowsedMedia(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, pruneBrowsedMedia)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []int64{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const removeMediaFromLibrary = `-- name: RemoveMediaFromLibrary :one

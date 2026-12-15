@@ -34,7 +34,8 @@ ORDER BY source_order, number;
 SELECT * FROM chapters WHERE source_id = ? ORDER BY source_order, number;
 
 -- name: CountChaptersByMediaIDs :many
-SELECT c.media_id, COUNT(*) AS chapter_count
+-- A chapter number counts once however many scanlators released it.
+SELECT c.media_id, COUNT(DISTINCT CASE WHEN c.number > 0 THEN c.number ELSE -c.id END) AS chapter_count
 FROM chapters c
 WHERE c.media_id IN (sqlc.slice('media_ids')) AND c.source_id IN (SELECT source_id FROM active_sources)
 GROUP BY c.media_id;
@@ -43,8 +44,7 @@ GROUP BY c.media_id;
 SELECT * FROM chapters WHERE source_id = ? AND external_id = ?;
 
 -- name: ListChapterAlternates :many
--- The same numbered chapter on the title's other sources, best first, for when its own source can't
--- serve it.
+-- The same numbered chapter on the title's other sources, best first, for when its own source fails.
 SELECT o.* FROM chapters c
 JOIN chapters o ON o.media_id = c.media_id AND o.number = c.number AND o.source_id != c.source_id
 JOIN media_sources s ON s.id = o.source_id
@@ -62,15 +62,19 @@ FROM chapters c
 WHERE c.media_id IN (sqlc.slice('media_ids'))
   AND c.source_id IN (SELECT source_id FROM active_sources)
   AND NOT EXISTS (
-    SELECT 1 FROM reading_progress rp
-    WHERE rp.chapter_id = c.id AND rp.completed = TRUE
+    SELECT 1 FROM chapters r
+    JOIN reading_progress rp ON rp.chapter_id = r.id AND rp.completed = TRUE
+    WHERE r.media_id = c.media_id AND r.source_id = c.source_id
+      AND (r.id = c.id OR (c.number > 0 AND r.number = c.number))
   )
   AND c.id = (
     SELECT c2.id FROM chapters c2
     WHERE c2.media_id = c.media_id AND c2.source_id IN (SELECT source_id FROM active_sources)
       AND NOT EXISTS (
-        SELECT 1 FROM reading_progress rp2
-        WHERE rp2.chapter_id = c2.id AND rp2.completed = TRUE
+        SELECT 1 FROM chapters r2
+        JOIN reading_progress rp2 ON rp2.chapter_id = r2.id AND rp2.completed = TRUE
+        WHERE r2.media_id = c2.media_id AND r2.source_id = c2.source_id
+          AND (r2.id = c2.id OR (c2.number > 0 AND r2.number = c2.number))
       )
     ORDER BY c2.source_order, c2.number
     LIMIT 1
@@ -234,13 +238,17 @@ LIMIT ?2;
 
 -- name: CountUnreadChaptersByMediaIDs :many
 
-SELECT c.media_id AS media_id, COUNT(*) AS unread_count
+-- A chapter number is read once any scanlator's release of it is.
+SELECT c.media_id AS media_id, COUNT(DISTINCT CASE WHEN c.number > 0 THEN c.number ELSE -c.id END) AS unread_count
 FROM chapters c
-LEFT JOIN reading_progress rp
-    ON rp.chapter_id = c.id AND rp.media_id = c.media_id
 WHERE c.media_id IN (sqlc.slice('media_ids'))
-  AND (rp.completed IS NULL OR rp.completed = FALSE)
   AND c.source_id IN (SELECT source_id FROM active_sources)
+  AND NOT EXISTS (
+    SELECT 1 FROM chapters r
+    JOIN reading_progress rp ON rp.chapter_id = r.id AND rp.completed = TRUE
+    WHERE r.media_id = c.media_id AND r.source_id = c.source_id
+      AND (r.id = c.id OR (c.number > 0 AND r.number = c.number))
+  )
 GROUP BY c.media_id;
 
 -- name: ListChaptersMissingNumber :many
@@ -251,8 +259,7 @@ SELECT id, title FROM chapters WHERE number IS NULL OR number <= 0;
 UPDATE chapters SET number = ? WHERE id = ?;
 
 -- name: GetChapterContentType :one
--- Unlike GetChapterDownloadContext this works after the series' extension was
--- removed, so orphaned downloads can still be deleted.
+-- Works after the extension is removed, unlike GetChapterDownloadContext, so orphaned downloads can be deleted.
 SELECT m.content_type FROM chapters c JOIN media m ON m.id = c.media_id WHERE c.id = ?;
 
 -- name: ClearChapterFirstSeen :exec
@@ -305,8 +312,7 @@ WHERE c.media_id IN (sqlc.slice('media_ids')) AND c.bookmarked AND c.source_id I
 GROUP BY c.media_id;
 
 -- name: ListSourceMangaPagePaths :many
--- Page rows of titles from a source. Local-source rows point straight at the
--- user's own library files, so they're left out.
+-- Page rows of source titles; local rows point at the user's own files, so they're left out.
 SELECT mp.chapter_id, mp.page_number, mp.local_path FROM manga_pages mp
 JOIN chapters c ON c.id = mp.chapter_id
 JOIN media_sources s ON s.id = c.source_id

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"hash/fnv"
 	"log"
 	"os"
 	"path/filepath"
@@ -25,6 +26,7 @@ type Enricher interface {
 
 type Scanner struct {
 	q        *sqlcgen.Queries
+	db       *sql.DB // for transactions; see SetDB
 	mediaDir string
 	enricher Enricher
 
@@ -36,16 +38,33 @@ func New(q *sqlcgen.Queries, mediaDir string) *Scanner {
 	return &Scanner{q: q, mediaDir: mediaDir}
 }
 
-// SetEnricher wires a metadata provider that newly-discovered local titles
-// get auto-matched against (by folder/title name) right after ingestion, so
-// they pick up a cover/synopsis without the user having to open the
-// Metadata panel manually. Manual re-match via the panel always works
-// regardless of whether this is set.
 func (s *Scanner) SetEnricher(e Enricher) { s.enricher = e }
 
-// LocalDir returns the directory currently scanned for local media —
-// {mediaDir}/local by default, or the relocated directory set via
-// SetLocalDir/Relocate.
+func (s *Scanner) SetDB(db *sql.DB) { s.db = db }
+
+func (s *Scanner) inTx(ctx context.Context, fn func(*sqlcgen.Queries) error) error {
+	if s.db == nil {
+		return fn(s.q)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if err := fn(s.q.WithTx(tx)); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	return tx.Commit()
+}
+
+// chapterWriter writes one local title's chapter rows.
+type chapterWriter struct {
+	q          *sqlcgen.Queries
+	mediaID    int64
+	sourceID   int64
+	externalID string
+}
+
 func (s *Scanner) LocalDir() string {
 	s.dirMu.RLock()
 	defer s.dirMu.RUnlock()
@@ -55,8 +74,6 @@ func (s *Scanner) LocalDir() string {
 	return filepath.Join(s.mediaDir, "local")
 }
 
-// SetLocalDir changes the directory Scan() reads from. Pass "" to revert to
-// the default {mediaDir}/local.
 func (s *Scanner) SetLocalDir(dir string) {
 	s.dirMu.Lock()
 	s.localDir = strings.TrimSpace(dir)
@@ -77,8 +94,6 @@ var dirKind = map[string]string{
 	"novel":  "novel",
 }
 
-// ParseLocalExternalID extracts the content type from a local-source
-// external_id, e.g. "local:manga/Title" -> "manga".
 func ParseLocalExternalID(externalID string) (contentType string, ok bool) {
 	rest, found := strings.CutPrefix(externalID, "local:")
 	if !found {
@@ -138,11 +153,11 @@ func (s *Scanner) Scan(ctx context.Context) (Result, error) {
 }
 
 func (s *Scanner) ingestKind(ctx context.Context, kindDir, kindSegment, ct string, res *Result) error {
-	titles, err := os.ReadDir(kindDir)
+	dirs, err := os.ReadDir(kindDir)
 	if err != nil {
 		return err
 	}
-	for _, td := range titles {
+	for _, td := range dirs {
 		if !td.IsDir() {
 			continue
 		}
@@ -150,14 +165,21 @@ func (s *Scanner) ingestKind(ctx context.Context, kindDir, kindSegment, ct strin
 		titleDir := filepath.Join(kindDir, title)
 		externalID := "local:" + strings.ToLower(kindSegment) + "/" + title
 
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		media, err := s.upsertMedia(ctx, externalID, ct, title, findCover(titleDir))
 		if err != nil {
-			return fmt.Errorf("local media %q: %w", title, err)
+			log.Printf("local source: skipping %q: %v", title, err)
+			continue
+		}
+		src, err := titles.EnsureLocalSource(ctx, s.q, media)
+		if err != nil {
+			log.Printf("local source: skipping %q: %v", title, err)
+			continue
 		}
 		res.MediaTouched++
 
-		// A chapter is either a subfolder of loose files, or — for manga —
-		// a single .cbz/.zip archive sitting directly in the title folder.
 		entries, _ := os.ReadDir(titleDir)
 		names := make([]string, 0, len(entries))
 		for _, e := range entries {
@@ -181,6 +203,11 @@ func (s *Scanner) ingestKind(ctx context.Context, kindDir, kindSegment, ct strin
 		}
 		sort.Sort(naturalSort(names))
 
+		stamp := titleStamp(titleDir, names)
+		if prev, err := s.q.GetLocalTitleStamp(ctx, titleDir); err == nil && stamp != "" && prev == stamp {
+			continue
+		}
+		failed := false
 		for idx, chapName := range names {
 			chapPath := filepath.Join(titleDir, chapName)
 			var (
@@ -189,45 +216,54 @@ func (s *Scanner) ingestKind(ctx context.Context, kindDir, kindSegment, ct strin
 				err     error
 			)
 			ext := strings.ToLower(filepath.Ext(chapName))
-			switch {
-			case ct == "manga" && archiveExts[ext]:
-				name := strings.TrimSuffix(chapName, filepath.Ext(chapName))
-				created, linked, err = s.ingestArchiveChapter(ctx, media.ID, externalID, name, chapPath, idx)
-			case ct == "novel" && ext == ".epub":
-				created, linked, err = s.ingestEpubBook(ctx, media.ID, externalID, chapPath, idx)
-			case ct == "novel" && ext == ".docx":
-				created, linked, err = s.ingestDocxBook(ctx, media.ID, externalID, chapPath, idx)
-			default:
-				created, linked, err = s.ingestChapter(ctx, media.ID, ct, externalID, chapName, chapPath, idx)
+			// One transaction per chapter: a bad file rolls back only itself and the scan goes on.
+			err = s.inTx(ctx, func(q *sqlcgen.Queries) error {
+				w := chapterWriter{q: q, mediaID: media.ID, sourceID: src.ID, externalID: externalID}
+				var err error
+				switch {
+				case ct == "manga" && archiveExts[ext]:
+					name := strings.TrimSuffix(chapName, filepath.Ext(chapName))
+					created, linked, err = w.ingestArchiveChapter(ctx, name, chapPath, idx)
+				case ct == "novel" && ext == ".epub":
+					created, linked, err = w.ingestEpubBook(ctx, chapPath, idx)
+				case ct == "novel" && ext == ".docx":
+					created, linked, err = w.ingestDocxBook(ctx, chapPath, idx)
+				default:
+					created, linked, err = w.ingestChapter(ctx, ct, chapName, chapPath, idx)
+				}
+				return err
+			})
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
 			if err != nil {
-				return fmt.Errorf("local chapter %q/%q: %w", title, chapName, err)
+				log.Printf("local source: skipping chapter %q/%q: %v", title, chapName, err)
+				failed = true
+				continue
 			}
 			if created {
 				res.ChaptersAdded++
 			}
 			res.FilesLinked += linked
 		}
+		// A title with a failed chapter keeps no stamp, so the next scan tries it again.
+		if !failed && stamp != "" {
+			if err := s.q.SetLocalTitleStamp(ctx, sqlcgen.SetLocalTitleStampParams{Path: titleDir, MediaID: media.ID, Stamp: stamp}); err != nil {
+				log.Printf("local source: recording scan of %q: %v", title, err)
+			}
+		}
 	}
 	return nil
 }
 
-func (s *Scanner) upsertChapterRow(ctx context.Context, mediaID int64, mediaExternalID, chapName string, idx int) (sqlcgen.Chapter, bool, error) {
-	return s.upsertChapterRowNamed(ctx, mediaID, mediaExternalID, chapName, chapName, idx)
+func (w chapterWriter) upsertChapterRow(ctx context.Context, chapName string, idx int) (sqlcgen.Chapter, bool, error) {
+	return w.upsertChapterRowNamed(ctx, chapName, chapName, idx)
 }
 
-func (s *Scanner) upsertChapterRowNamed(ctx context.Context, mediaID int64, mediaExternalID, key, title string, idx int) (sqlcgen.Chapter, bool, error) {
-	chExternalID := mediaExternalID + "/" + key
-	m, err := s.q.GetMedia(ctx, mediaID)
-	if err != nil {
-		return sqlcgen.Chapter{}, false, err
-	}
-	src, err := titles.EnsureLocalSource(ctx, s.q, m)
-	if err != nil {
-		return sqlcgen.Chapter{}, false, fmt.Errorf("local source of media %d: %w", mediaID, err)
-	}
-	_, getErr := s.q.GetChapterBySourceAndExternalID(ctx, sqlcgen.GetChapterBySourceAndExternalIDParams{
-		SourceID:   src.ID,
+func (w chapterWriter) upsertChapterRowNamed(ctx context.Context, key, title string, idx int) (sqlcgen.Chapter, bool, error) {
+	chExternalID := w.externalID + "/" + key
+	_, getErr := w.q.GetChapterBySourceAndExternalID(ctx, sqlcgen.GetChapterBySourceAndExternalIDParams{
+		SourceID:   w.sourceID,
 		ExternalID: chExternalID,
 	})
 	created := getErr == sql.ErrNoRows
@@ -236,9 +272,9 @@ func (s *Scanner) upsertChapterRowNamed(ctx context.Context, mediaID int64, medi
 	if num < 0 {
 		num = float64(idx + 1)
 	}
-	ch, err := s.q.CreateChapter(ctx, sqlcgen.CreateChapterParams{
-		MediaID:     mediaID,
-		SourceID:    src.ID,
+	ch, err := w.q.CreateChapter(ctx, sqlcgen.CreateChapterParams{
+		MediaID:     w.mediaID,
+		SourceID:    w.sourceID,
 		ExternalID:  chExternalID,
 		Title:       sql.NullString{String: title, Valid: true},
 		Number:      sql.NullFloat64{Float64: num, Valid: true},
@@ -247,28 +283,25 @@ func (s *Scanner) upsertChapterRowNamed(ctx context.Context, mediaID int64, medi
 	return ch, created, err
 }
 
-// ingestArchiveChapter treats a single .cbz/.zip file as one chapter, reading
-// its image entries directly (no extraction to disk) — mirrors ingestChapter
-// but sources pages from inside the archive instead of a folder.
-func (s *Scanner) ingestArchiveChapter(ctx context.Context, mediaID int64, mediaExternalID, chapName, archivePath string, idx int) (created bool, linked int, err error) {
+func (w chapterWriter) ingestArchiveChapter(ctx context.Context, chapName, archivePath string, idx int) (created bool, linked int, err error) {
 	names, err := listArchiveImageNames(archivePath)
 	if err != nil {
 		return false, 0, err
 	}
 	sort.Sort(naturalSort(names))
 
-	ch, created, err := s.upsertChapterRow(ctx, mediaID, mediaExternalID, chapName, idx)
+	ch, created, err := w.upsertChapterRow(ctx, chapName, idx)
 	if err != nil {
 		return created, 0, err
 	}
 
-	if err := s.q.DeleteMangaPages(ctx, ch.ID); err != nil {
+	if err := w.q.DeleteMangaPages(ctx, ch.ID); err != nil {
 		return created, 0, err
 	}
 	page := 0
 	for _, name := range names {
 		page++
-		if err := s.q.UpsertMangaPage(ctx, sqlcgen.UpsertMangaPageParams{
+		if err := w.q.UpsertMangaPage(ctx, sqlcgen.UpsertMangaPageParams{
 			ChapterID:  ch.ID,
 			PageNumber: int64(page),
 			LocalPath:  sql.NullString{String: ZipPagePath(archivePath, name), Valid: true},
@@ -280,20 +313,20 @@ func (s *Scanner) ingestArchiveChapter(ctx context.Context, mediaID int64, media
 	return created, linked, nil
 }
 
-func (s *Scanner) ingestEpubBook(ctx context.Context, mediaID int64, mediaExternalID, epubPath string, startIdx int) (created bool, linked int, err error) {
+func (w chapterWriter) ingestEpubBook(ctx context.Context, epubPath string, startIdx int) (created bool, linked int, err error) {
 	chapters, err := ParseEpubSpine(epubPath)
 	if err != nil {
 		return false, 0, err
 	}
 	for i, c := range chapters {
-		ch, chCreated, err := s.upsertChapterRowNamed(ctx, mediaID, mediaExternalID, c.EntryPath, c.Title, startIdx+i)
+		ch, chCreated, err := w.upsertChapterRowNamed(ctx, c.EntryPath, c.Title, startIdx+i)
 		if err != nil {
 			return created, linked, err
 		}
 		if chCreated {
 			created = true
 		}
-		if err := s.q.UpsertNovelChapterContent(ctx, sqlcgen.UpsertNovelChapterContentParams{
+		if err := w.q.UpsertNovelChapterContent(ctx, sqlcgen.UpsertNovelChapterContentParams{
 			ChapterID: ch.ID,
 			LocalPath: sql.NullString{String: ZipPagePath(epubPath, c.EntryPath), Valid: true},
 		}); err != nil {
@@ -304,14 +337,14 @@ func (s *Scanner) ingestEpubBook(ctx context.Context, mediaID int64, mediaExtern
 	return created, linked, nil
 }
 
-func (s *Scanner) ingestDocxBook(ctx context.Context, mediaID int64, mediaExternalID, docxPath string, idx int) (created bool, linked int, err error) {
+func (w chapterWriter) ingestDocxBook(ctx context.Context, docxPath string, idx int) (created bool, linked int, err error) {
 	key := filepath.Base(docxPath)
 	title := strings.TrimSuffix(key, filepath.Ext(key))
-	ch, created, err := s.upsertChapterRowNamed(ctx, mediaID, mediaExternalID, key, title, idx)
+	ch, created, err := w.upsertChapterRowNamed(ctx, key, title, idx)
 	if err != nil {
 		return created, 0, err
 	}
-	if err := s.q.UpsertNovelChapterContent(ctx, sqlcgen.UpsertNovelChapterContentParams{
+	if err := w.q.UpsertNovelChapterContent(ctx, sqlcgen.UpsertNovelChapterContentParams{
 		ChapterID: ch.ID,
 		LocalPath: sql.NullString{String: DocxBookPath(docxPath), Valid: true},
 	}); err != nil {
@@ -320,7 +353,7 @@ func (s *Scanner) ingestDocxBook(ctx context.Context, mediaID int64, mediaExtern
 	return created, 1, nil
 }
 
-func (s *Scanner) ingestChapter(ctx context.Context, mediaID int64, ct, mediaExternalID, chapName, chapDir string, idx int) (created bool, linked int, err error) {
+func (w chapterWriter) ingestChapter(ctx context.Context, ct, chapName, chapDir string, idx int) (created bool, linked int, err error) {
 	entries, err := os.ReadDir(chapDir)
 	if err != nil {
 		return false, 0, err
@@ -333,7 +366,7 @@ func (s *Scanner) ingestChapter(ctx context.Context, mediaID int64, ct, mediaExt
 	}
 	sort.Sort(naturalSort(files))
 
-	ch, created, err := s.upsertChapterRow(ctx, mediaID, mediaExternalID, chapName, idx)
+	ch, created, err := w.upsertChapterRow(ctx, chapName, idx)
 	if err != nil {
 		return created, 0, err
 	}
@@ -341,7 +374,7 @@ func (s *Scanner) ingestChapter(ctx context.Context, mediaID int64, ct, mediaExt
 	switch ct {
 	case "manga":
 
-		if err := s.q.DeleteMangaPages(ctx, ch.ID); err != nil {
+		if err := w.q.DeleteMangaPages(ctx, ch.ID); err != nil {
 			return created, 0, err
 		}
 		page := 0
@@ -350,7 +383,7 @@ func (s *Scanner) ingestChapter(ctx context.Context, mediaID int64, ct, mediaExt
 				continue
 			}
 			page++
-			if err := s.q.UpsertMangaPage(ctx, sqlcgen.UpsertMangaPageParams{
+			if err := w.q.UpsertMangaPage(ctx, sqlcgen.UpsertMangaPageParams{
 				ChapterID:  ch.ID,
 				PageNumber: int64(page),
 				LocalPath:  sql.NullString{String: filepath.Join(chapDir, f), Valid: true},
@@ -361,7 +394,7 @@ func (s *Scanner) ingestChapter(ctx context.Context, mediaID int64, ct, mediaExt
 		}
 	case "novel":
 		if f := firstMatch(files, textExts); f != "" {
-			if err := s.q.UpsertNovelChapterContent(ctx, sqlcgen.UpsertNovelChapterContentParams{
+			if err := w.q.UpsertNovelChapterContent(ctx, sqlcgen.UpsertNovelChapterContentParams{
 				ChapterID: ch.ID,
 				LocalPath: sql.NullString{String: filepath.Join(chapDir, f), Valid: true},
 			}); err != nil {
@@ -371,7 +404,7 @@ func (s *Scanner) ingestChapter(ctx context.Context, mediaID int64, ct, mediaExt
 		}
 	case "anime":
 		if f := firstMatch(files, videoExts); f != "" {
-			if err := s.q.UpsertAnimeEpisodeStream(ctx, sqlcgen.UpsertAnimeEpisodeStreamParams{
+			if err := w.q.UpsertAnimeEpisodeStream(ctx, sqlcgen.UpsertAnimeEpisodeStreamParams{
 				ChapterID: ch.ID,
 				StreamUrl: sql.NullString{},
 				LocalPath: sql.NullString{String: filepath.Join(chapDir, f), Valid: true},
@@ -418,8 +451,6 @@ func (s *Scanner) upsertMedia(ctx context.Context, externalID, ct, title, cover 
 	})
 }
 
-// maybeEnrich runs a best-effort metadata auto-match for a newly-discovered
-// local title in the background, so scanning doesn't block on network calls.
 func (s *Scanner) maybeEnrich(mediaID int64) {
 	anilistrl.Go(15*time.Second, func(ctx context.Context) {
 		if err := s.enricher.AutoEnrich(ctx, mediaID); err != nil {
@@ -428,14 +459,6 @@ func (s *Scanner) maybeEnrich(mediaID int64) {
 	})
 }
 
-// pruner decides which rows point at local files that are really gone.
-//
-// Rows of downloaded chapters share these tables, so only paths inside the
-// local source folder are considered; a downloads folder on a drive that
-// isn't mounted must not lose its rows to a library scan. A path counts as
-// gone only when the file is missing: any other error (a permission
-// problem, a disk that went away mid-scan, an archive that can't be read
-// right now) keeps the row. Each archive is read once per prune.
 type pruner struct {
 	root     string
 	archives map[string]archiveState
@@ -491,13 +514,19 @@ func (p *pruner) gone(path string) bool {
 func (s *Scanner) prune(ctx context.Context) (int, error) {
 	n := 0
 	root := s.LocalDir()
-	// A missing root is far more likely an unmounted drive or a typo than a
-	// library the user deleted; dropping every row would lose all progress
-	// links the moment the drive is back.
+	// A missing root is likely an unmounted drive; don't prune every row.
 	if fi, err := os.Stat(root); err != nil || !fi.IsDir() {
 		return 0, nil
 	}
 	p := newPruner(root)
+
+	if stamps, err := s.q.ListLocalTitleStampPaths(ctx); err == nil {
+		for _, path := range stamps {
+			if _, err := os.Stat(path); os.IsNotExist(err) {
+				_ = s.q.DeleteLocalTitleStamp(ctx, path)
+			}
+		}
+	}
 
 	pages, err := s.q.ListAllMangaPagePaths(ctx)
 	if err != nil {
@@ -642,4 +671,32 @@ func leadingDigits(s string) (int64, string) {
 	}
 	v, _ := strconv.ParseInt(s[:i], 10, 64)
 	return v, s[i:]
+}
+
+// titleStamp sums up a title's chapter files and chapter folders' files by name, size and mtime; "" if one can't be read.
+func titleStamp(dir string, names []string) string {
+	h := fnv.New64a()
+	for _, n := range names {
+		path := filepath.Join(dir, n)
+		fi, err := os.Stat(path)
+		if err != nil {
+			return ""
+		}
+		fmt.Fprintf(h, "%s|%d|%d\n", n, fi.Size(), fi.ModTime().UnixNano())
+		if !fi.IsDir() {
+			continue
+		}
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return ""
+		}
+		for _, e := range entries {
+			info, err := e.Info()
+			if err != nil {
+				return ""
+			}
+			fmt.Fprintf(h, " %s|%d|%d\n", e.Name(), info.Size(), info.ModTime().UnixNano())
+		}
+	}
+	return strconv.FormatUint(h.Sum64(), 16)
 }

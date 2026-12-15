@@ -6,8 +6,7 @@ WHERE NOT EXISTS (
     SELECT 1 FROM downloads d
     WHERE d.chapter_id = sqlc.arg(chapter_id) AND d.status IN ('queued', 'downloading')
 )
--- Files on record, whatever the download history says: a new download would
--- replace (and, failing, used to delete) the copy already there.
+-- Files on record block it whatever the history says, since a new download would replace them.
 AND NOT EXISTS (SELECT 1 FROM manga_pages mp WHERE mp.chapter_id = sqlc.arg(chapter_id) AND mp.local_path IS NOT NULL AND mp.local_path != '')
 AND NOT EXISTS (SELECT 1 FROM novel_chapter_content nc WHERE nc.chapter_id = sqlc.arg(chapter_id) AND nc.local_path IS NOT NULL AND nc.local_path != '')
 AND NOT EXISTS (SELECT 1 FROM anime_episode_streams a WHERE a.chapter_id = sqlc.arg(chapter_id) AND a.local_path IS NOT NULL AND a.local_path != '')
@@ -20,8 +19,10 @@ SELECT * FROM downloads WHERE status = 'queued' ORDER BY position;
 
 SELECT status, COUNT(*) AS count FROM downloads GROUP BY status;
 
--- name: ClaimQueuedDownload :execrows
-UPDATE downloads SET status = 'downloading', progress = 0 WHERE id = ? AND status = 'queued';
+-- name: ClaimNextQueuedDownload :one
+UPDATE downloads SET status = 'downloading', progress = 0
+WHERE id = (SELECT id FROM downloads WHERE status = 'queued' ORDER BY position LIMIT 1)
+RETURNING *;
 
 -- name: UpdateDownloadProgress :exec
 UPDATE downloads SET status = ?, progress = ? WHERE id = ?;
@@ -71,19 +72,12 @@ UPDATE downloads SET position = ? WHERE id = ?;
 -- name: ClearDownloads :exec
 DELETE FROM downloads WHERE status IN ('queued', 'failed');
 
--- name: ListAllDownloads :many
-SELECT d.*, c.media_id AS media_id FROM downloads d JOIN chapters c ON c.id = d.chapter_id ORDER BY
-  CASE d.status WHEN 'downloading' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
-  d.position,
-  d.created_at DESC;
-
 -- name: DeleteDownloadsByChapters :exec
 DELETE FROM downloads WHERE chapter_id IN (sqlc.slice('chapter_ids'));
 
 -- name: CountDownloadedChaptersByMediaIDs :many
 
--- Requires actual current file presence, not just a job row that once said
--- "done" -- otherwise deleted/relocated downloads stay counted forever.
+-- Counts files actually present, so deleted or moved downloads stop counting.
 SELECT c.media_id AS media_id, COUNT(DISTINCT c.id) AS download_count
 FROM downloads d
 JOIN chapters c ON c.id = d.chapter_id
@@ -98,3 +92,13 @@ GROUP BY c.media_id;
 
 -- name: ClearDownloadsByStatus :exec
 DELETE FROM downloads WHERE status IN (sqlc.slice('statuses'));
+
+-- name: ListDownloadsWithRecentDone :many
+-- A negative done_limit returns every finished download.
+SELECT d.*, c.media_id AS media_id FROM downloads d JOIN chapters c ON c.id = d.chapter_id
+WHERE d.status != 'done'
+   OR d.id IN (SELECT id FROM downloads WHERE status = 'done' ORDER BY completed_at DESC LIMIT sqlc.arg(done_limit))
+ORDER BY
+  CASE d.status WHEN 'downloading' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
+  d.position,
+  d.created_at DESC;
