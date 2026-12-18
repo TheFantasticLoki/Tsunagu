@@ -18,16 +18,14 @@ import (
 	"tsunagu/backend/internal/db/sqlcgen"
 )
 
-// BackupImportHandler accepts a single uploaded .tachibk file and imports it
-// directly, instead of requiring the user to drop it into the server's backup
-// folder by hand first.
-// importTimeout bounds a Mihon import.
 const importTimeout = 30 * time.Minute
 
 type BackupImportHandler struct {
 	Q   *sqlcgen.Queries
 	DB  *sql.DB
 	Cfg *config.Store
+	// Rerank runs after an import; imported titles arrive unranked, and an unranked title passes every content filter.
+	Rerank func()
 }
 
 func (h *BackupImportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -78,8 +76,7 @@ func (h *BackupImportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, fmt.Sprintf("invalid backup file: %v", err), http.StatusBadRequest)
 		return
 	}
-	// Not the request's context: an app that gives up waiting must not cut
-	// the import off between batches.
+	// Not the request's context: a client giving up must not cut the import off.
 	ictx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), importTimeout)
 	defer cancel()
 	res, err := backup.ImportDB(ictx, h.DB, b)
@@ -87,6 +84,9 @@ func (h *BackupImportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		os.Remove(dest)
 		http.Error(w, fmt.Sprintf("import failed: %v", err), http.StatusInternalServerError)
 		return
+	}
+	if h.Rerank != nil {
+		h.Rerank()
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -99,8 +99,7 @@ func (h *BackupImportHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// DatabaseRestoreHandler stages a Tsunagu database snapshot, such as one made on another device, to replace
-// this server's database on its next start. Apps restart their bundled or embedded server afterwards.
+// DatabaseRestoreHandler stages a database snapshot to replace this one on next start.
 type DatabaseRestoreHandler struct {
 	Cfg *config.Store
 }

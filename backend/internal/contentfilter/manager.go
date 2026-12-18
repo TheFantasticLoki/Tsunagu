@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"hash/fnv"
 	"log"
+	"strconv"
 	"sync"
 	"sync/atomic"
 
@@ -18,8 +20,9 @@ type Manager struct {
 	m     *matcher
 	rules []Rule
 
-	level       atomic.Int32
-	recomputing atomic.Bool
+	level        atomic.Int32
+	recomputing  atomic.Bool
+	recomputeDue atomic.Bool
 }
 
 func New(q *sqlcgen.Queries) (*Manager, error) {
@@ -157,12 +160,48 @@ func (mgr *Manager) RecomputeMedia(ctx context.Context, mediaID int64) error {
 	return mgr.q.SetMediaContentBlockRank(ctx, sqlcgen.SetMediaContentBlockRankParams{ContentBlockRank: nr, ID: mediaID})
 }
 
+// A call during a pass makes it go round again, since titles it already ranked used the old rules.
 func (mgr *Manager) RecomputeAll(ctx context.Context) error {
-	if !mgr.recomputing.CompareAndSwap(false, true) {
+	mgr.recomputeDue.Store(true)
+	for mgr.recomputing.CompareAndSwap(false, true) {
+		var err error
+		for err == nil && mgr.recomputeDue.Swap(false) {
+			err = mgr.recomputePass(ctx)
+		}
+		mgr.recomputing.Store(false)
+		if err != nil || !mgr.recomputeDue.Load() {
+			return err
+		}
+	}
+	return nil
+}
+
+// Bump rankVersion when blockRank changes, so stored ranks are redone once.
+const (
+	rankVersion   = 1
+	keyRankedWith = "content_filter_ranked_with"
+)
+
+func rulesStamp(rules []Rule) string {
+	h := fnv.New64a()
+	fmt.Fprintf(h, "v%d", rankVersion)
+	for _, r := range rules {
+		fmt.Fprintf(h, "|%d,%s,%s,%s,%d,%d,%t", r.ID, r.Category, r.Field, r.Keyword, r.MinWeight, r.BlockLevel, r.IsDefault)
+	}
+	return strconv.FormatUint(h.Sum64(), 16)
+}
+
+// RecomputeIfStale re-ranks every title only when the rules changed since the last finished pass.
+func (mgr *Manager) RecomputeIfStale(ctx context.Context) error {
+	_, rules := mgr.snapshot()
+	if v, err := mgr.q.GetSetting(ctx, keyRankedWith); err == nil && v == rulesStamp(rules) {
 		return nil
 	}
-	defer mgr.recomputing.Store(false)
+	return mgr.RecomputeAll(ctx)
+}
 
+func (mgr *Manager) recomputePass(ctx context.Context) error {
+	_, rules := mgr.snapshot()
 	ids, err := mgr.q.ListRecomputableMediaIDs(ctx)
 	if err != nil {
 		return err
@@ -176,11 +215,7 @@ func (mgr *Manager) RecomputeAll(ctx context.Context) error {
 		}
 	}
 	log.Printf("content filter: recomputed %d media", len(ids))
-	return nil
-}
-
-func (mgr *Manager) TitleAllowed(title string) bool {
-	return mgr.BrowseAllowed(title, nil)
+	return mgr.q.SetSetting(ctx, sqlcgen.SetSettingParams{Key: keyRankedWith, Value: rulesStamp(rules)})
 }
 
 func (mgr *Manager) BrowseAllowed(title string, genres []string) bool {

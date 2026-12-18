@@ -146,8 +146,20 @@ func TestScanCBZRescanIsIdempotent(t *testing.T) {
 	if res.ChaptersAdded != 0 {
 		t.Errorf("second scan ChaptersAdded = %d, want 0 (already exists)", res.ChaptersAdded)
 	}
-	if res.FilesLinked != 1 {
-		t.Errorf("second scan FilesLinked = %d, want 1 (pages re-linked)", res.FilesLinked)
+	if res.FilesLinked != 0 {
+		t.Errorf("second scan FilesLinked = %d, want 0 (unchanged title skipped)", res.FilesLinked)
+	}
+	if pages, _ := q.ListAllMangaPagePaths(ctx); len(pages) != 1 {
+		t.Errorf("pages after rescan = %d, want 1", len(pages))
+	}
+
+	writeCBZ(t, filepath.Join(titleDir, "Ch 2.cbz"), "01.jpg")
+	res, err = s.Scan(ctx)
+	if err != nil {
+		t.Fatalf("third scan: %v", err)
+	}
+	if res.ChaptersAdded != 1 {
+		t.Errorf("third scan ChaptersAdded = %d, want 1 (new file picked up)", res.ChaptersAdded)
 	}
 }
 
@@ -181,5 +193,31 @@ func TestScanCBZPruneOnDelete(t *testing.T) {
 	}
 	if res.RowsPruned < 1 {
 		t.Errorf("RowsPruned = %d, want >= 1", res.RowsPruned)
+	}
+}
+
+func TestScanSkipsCorruptArchive(t *testing.T) {
+	q := openTestDB(t)
+	mediaDir := t.TempDir()
+
+	broken := filepath.Join(mediaDir, "local", "manga", "A Broken")
+	fine := filepath.Join(mediaDir, "local", "manga", "B Fine")
+	for _, d := range []string{broken, fine} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(broken, "Chapter 1.cbz"), []byte("not a zip"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	writeCBZ(t, filepath.Join(broken, "Chapter 2.cbz"), "01.jpg")
+	writeCBZ(t, filepath.Join(fine, "Chapter 1.cbz"), "01.jpg", "02.jpg")
+
+	res, err := localsource.New(q, mediaDir).Scan(context.Background())
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if res.MediaTouched != 2 || res.ChaptersAdded != 2 || res.FilesLinked != 3 {
+		t.Errorf("got %+v, want 2 media, 2 chapters, 3 files", res)
 	}
 }

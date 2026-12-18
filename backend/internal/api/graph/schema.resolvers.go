@@ -811,17 +811,16 @@ func (r *mutationResolver) UpdateReadingProgress(ctx context.Context, mediaID st
 	if completed != nil {
 		comp = *completed
 	}
-	prog, err := r.Sy.RecordProgress(ctx, mID, chID, progress, comp, positionSeconds, durationSeconds)
+	prog, finished, err := r.Sy.RecordProgress(ctx, mID, chID, progress, comp, positionSeconds, durationSeconds)
 	if err != nil {
 		return nil, err
 	}
 	if page != nil && *page > 0 {
-		if _, err := r.DB.ExecContext(ctx, `INSERT INTO reading_pages (chapter_id, page) VALUES (?, ?)
-			ON CONFLICT(chapter_id) DO UPDATE SET page = excluded.page`, chID, *page); err != nil {
+		if err := r.Q.SetReadingPage(ctx, sqlcgen.SetReadingPageParams{ChapterID: chID, Page: int64(*page)}); err != nil {
 			return nil, err
 		}
 	}
-	if comp {
+	if finished {
 		r.afterChaptersMarked(mID, []int64{chID}, true)
 		go r.Tk.SyncMediaProgress(context.Background(), mID)
 	}
@@ -837,12 +836,14 @@ func (r *mutationResolver) MarkChapterRead(ctx context.Context, mediaID string, 
 	if err != nil {
 		return nil, err
 	}
-	prog, err := r.Sy.MarkChapterRead(ctx, mID, chID)
+	prog, finished, err := r.Sy.MarkChapterRead(ctx, mID, chID)
 	if err != nil {
 		return nil, err
 	}
-	r.afterChaptersMarked(mID, []int64{chID}, true)
-	go r.Tk.SyncMediaProgress(context.Background(), mID)
+	if finished {
+		r.afterChaptersMarked(mID, []int64{chID}, true)
+		go r.Tk.SyncMediaProgress(context.Background(), mID)
+	}
 	return toReadingProgress(prog), nil
 }
 
@@ -864,8 +865,6 @@ func (r *mutationResolver) EnqueueDownload(ctx context.Context, mediaID string, 
 		if err == sql.ErrNoRows {
 			d, err = r.Q.GetLatestDownloadForChapter(ctx, id)
 			if err == sql.ErrNoRows {
-				// Already on disk with no download history (the queue was
-				// cleared, or it came from a restore): nothing to queue.
 				continue
 			}
 		}
@@ -1106,8 +1105,7 @@ func (r *mutationResolver) RelocateLocalSource(ctx context.Context, newPath stri
 	if _, err := r.Cfg.Set(ctx, "local_source_dir", persist); err != nil {
 		return nil, fmt.Errorf("persist local_source_dir: %w", err)
 	}
-	// Re-ingest from the new location so manga_pages/etc. point at fresh
-	// paths and any stale rows from the old location get pruned.
+	// Rescan so page rows point at the new paths and the old location's rows are pruned.
 	if _, err := r.Ls.Scan(ctx); err != nil {
 		return nil, fmt.Errorf("rescan after relocate: %w", err)
 	}
@@ -1176,14 +1174,15 @@ func (r *mutationResolver) ImportMihonBackup(ctx context.Context, name string) (
 	if err != nil {
 		return nil, err
 	}
-	// Detached from the request so a client that stops waiting doesn't cut the
-	// import off part way.
+	// Detached so a client that stops waiting doesn't cut the import off.
 	ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Minute)
 	defer cancel()
 	res, err := backup.ImportDB(ictx, r.DB, b)
 	if err != nil {
 		return nil, err
 	}
+	// Imported titles arrive unranked, and an unranked title passes every content filter.
+	go func() { _ = r.Cf.RecomputeAll(context.Background()) }()
 	return &model.BackupImportResult{
 		MangaImported:      int32(res.MangaImported),
 		MangaSkipped:       int32(res.MangaSkipped),
@@ -1879,7 +1878,9 @@ func (r *queryResolver) Chapters(ctx context.Context, mediaID string, extensionI
 		if err != nil {
 			return nil, err
 		}
-		rows, err = r.Q.ListChaptersBySource(ctx, src.ID)
+		if rows, err = r.Q.ListChaptersBySource(ctx, src.ID); err != nil {
+			return nil, err
+		}
 	} else {
 		rows, err = r.Q.ListChaptersByMedia(ctx, mid)
 	}
@@ -2094,8 +2095,12 @@ func (r *queryResolver) DownloadStatus(ctx context.Context, mediaID string, chap
 	return toDownloadFields(d.ID, d.ChapterID, mID, d.Status, d.Progress, d.DownloadedBytes, d.BytesPerSec, d.Error, d.CreatedAt, d.CompletedAt), nil
 }
 
-func (r *queryResolver) DownloadQueue(ctx context.Context) ([]*model.Download, error) {
-	rows, err := r.Q.ListAllDownloads(ctx)
+func (r *queryResolver) DownloadQueue(ctx context.Context, doneLimit *int32) ([]*model.Download, error) {
+	limit := int64(-1)
+	if doneLimit != nil {
+		limit = int64(*doneLimit)
+	}
+	rows, err := r.Q.ListDownloadsWithRecentDone(ctx, limit)
 	if err != nil {
 		return nil, err
 	}

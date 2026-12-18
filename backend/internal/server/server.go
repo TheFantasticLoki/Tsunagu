@@ -1,5 +1,3 @@
-// Package server wires Tsunagu's services together. The desktop binary and the
-// embedded mobile build both start the server through it.
 package server
 
 import (
@@ -64,12 +62,9 @@ type Options struct {
 	// NoSyncListener: this instance only dials out to paired devices and never listens on the LAN.
 	NoSyncListener bool
 
-	// SyncDiscovery finds devices through the platform's own service discovery instead of mDNS sockets, which
-	// iOS doesn't allow without a special entitlement. The embedder then also advertises this instance.
 	SyncDiscovery func(ctx context.Context, self string) ([]mokusync.Nearby, error)
 
-	// In-memory cache sizes in bytes for manga pages and video segments; 0 keeps
-	// the defaults (rest.DefaultMangaImageCacheBytes, rest.DefaultStreamCacheBytes).
+	// Cache sizes in bytes; 0 keeps the defaults.
 	MangaImageCacheBytes int64
 	StreamCacheBytes     int64
 }
@@ -84,9 +79,7 @@ type Server struct {
 	local    *localsource.Scanner
 	cleanups []func()
 
-	// life ends when the server shuts down; every background task started by
-	// Start runs on it and is tracked by bg, so an in-process restart (the
-	// Android app) doesn't leave the old one's goroutines running.
+	// Background tasks run on life so an in-process restart (Android) stops them.
 	life     context.Context
 	stopLife context.CancelFunc
 	bg       gosync.WaitGroup
@@ -326,7 +319,7 @@ func Start(opts Options) (*Server, error) {
 	})
 
 	automationMgr := automation.New(q, downloadMgr, syncer, supervised)
-	automationMgr.Start(life)
+	s.goBG(func() { automationMgr.Run(life) })
 
 	resolveLocalSourceDir := func() string {
 		d := strings.TrimSpace(store.Config().LocalSourceDir)
@@ -339,6 +332,7 @@ func Start(opts Options) (*Server, error) {
 		return d
 	}
 	localScanner := localsource.New(q, absMediaDir)
+	localScanner.SetDB(conn)
 	s.local = localScanner
 	localScanner.SetEnricher(metadataMgr)
 	localScanner.SetLocalDir(resolveLocalSourceDir())
@@ -351,7 +345,8 @@ func Start(opts Options) (*Server, error) {
 	if cfg.MetadataBackfill {
 		s.goBG(func() { metadataMgr.EnrichLibrary(life) })
 	}
-	s.goBG(func() { cfMgr.RecomputeAll(life) })
+	s.goBG(func() { cfMgr.RecomputeIfStale(life) })
+	s.goBG(func() { pruneBrowsedDaily(life, syncer) })
 	s.goBG(func() {
 		t := time.NewTicker(time.Minute)
 		defer t.Stop()
@@ -366,23 +361,10 @@ func Start(opts Options) (*Server, error) {
 	})
 
 	if h := cfg.TrackerPollHours; h > 0 {
-		s.goBG(func() {
-			t := time.NewTicker(time.Duration(h) * time.Hour)
-			defer t.Stop()
-			for {
-				trackerMgr.PollAll(life)
-				select {
-				case <-life.Done():
-					return
-				case <-t.C:
-				}
-			}
-		})
+		s.goBG(func() { trackerMgr.RunPolls(life, time.Duration(h)*time.Hour) })
 	}
 
 	if h := cfg.BackupIntervalHours; h > 0 {
-		// Due by the age of the newest snapshot, checked at startup and hourly:
-		// desktop and phone servers rarely stay up for a whole interval.
 		s.goBG(func() {
 			backup.RunScheduled(life, conn, filepath.Join(cfg.DataDir, "backups"),
 				time.Duration(h)*time.Hour, time.Hour, cfg.BackupRetentionCount)
@@ -398,7 +380,7 @@ func Start(opts Options) (*Server, error) {
 	mux.Handle("/proxy/img/", remoteImg)
 	mux.Handle("/proxy/icon/", &rest.IconProxyHandler{Q: q, IconCacheDir: filepath.Join(absMediaDir, "icons")})
 	mux.Handle("/internal/flaresolverr/", fsMgr.SolveHandler("/internal/flaresolverr"))
-	mux.Handle("/api/backups/import-file", &rest.BackupImportHandler{Q: q, DB: conn, Cfg: store})
+	mux.Handle("/api/backups/import-file", &rest.BackupImportHandler{Q: q, DB: conn, Cfg: store, Rerank: func() { s.goBG(func() { _ = cfMgr.RecomputeAll(life) }) }})
 	mux.Handle("/api/backups/restore-file", &rest.DatabaseRestoreHandler{Cfg: store})
 	mux.Handle("/api/extensions/install-file", &rest.ExtensionUploadHandler{Sy: syncer, Sc: supervised})
 	mux.HandleFunc("/api/tracker/mal/callback", func(w http.ResponseWriter, r *http.Request) {
@@ -440,12 +422,12 @@ func Start(opts Options) (*Server, error) {
 			log.Printf("moku-sync: other devices can't reach this one: %v", err)
 		}
 	}
-	go syncEngine.Run(syncCtx, nil, 2*time.Second, time.Minute)
+	s.goBG(func() { syncEngine.Run(syncCtx, nil, 2*time.Second, time.Minute) })
 	registerRoutes(mux, authMgr)
 	webUI := newWebUI(store, opts.Version)
 	webCtx, stopWebUI := context.WithCancel(life)
 	s.cleanups = append(s.cleanups, stopWebUI)
-	go webUI.Run(webCtx)
+	s.goBG(func() { webUI.Run(webCtx) })
 	mux.Handle("/", webUI)
 	registerGraphQL(mux, &graph.Resolver{
 		Sy: syncer, Sc: supervised, Dm: downloadMgr, Au: automationMgr, Ls: localScanner, Tk: trackerMgr,
@@ -492,8 +474,6 @@ func Start(opts Options) (*Server, error) {
 	return s, nil
 }
 
-// Shutdown stops accepting requests, then stops the background services.
-// BrowserCookies reads, or with apply stores, the browser session extensionID uses for url.
 func (s *Server) BrowserCookies(ctx context.Context, extensionID, url, stateJSON string, apply bool) (string, error) {
 	if _, err := s.q.GetExtensionByPackageName(ctx, extensionID); err != nil {
 		return "", fmt.Errorf("unknown source %q", extensionID)
@@ -505,8 +485,6 @@ func (s *Server) BrowserCookies(ctx context.Context, extensionID, url, stateJSON
 	return client.BrowserCookies(ctx, url, stateJSON, apply)
 }
 
-// TrimMemory empties the in-memory caches and returns freed memory to the
-// OS, for when the system is short of memory.
 func (s *Server) TrimMemory() {
 	rest.TrimCaches()
 	debug.FreeOSMemory()
@@ -555,4 +533,22 @@ func (s *Server) runCleanups() {
 		s.cleanups[i]()
 	}
 	s.cleanups = nil
+}
+
+// pruneBrowsedDaily runs a while after startup, so it never slows the first screens, then once a day.
+func pruneBrowsedDaily(ctx context.Context, syncer *sync.Syncer) {
+	wait := 10 * time.Minute
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = 24 * time.Hour
+		if n, err := syncer.PruneBrowsed(ctx); err != nil {
+			log.Printf("prune browsed titles: %v", err)
+		} else if n > 0 {
+			log.Printf("prune browsed titles: removed %d", n)
+		}
+	}
 }

@@ -3,7 +3,6 @@ package rest
 import (
 	"bufio"
 	"context"
-	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -19,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"tsunagu/backend/internal/db/sqlcgen"
@@ -222,14 +222,15 @@ func (h *ContentHandler) servePage(w http.ResponseWriter, r *http.Request, chapt
 		return
 	}
 
+	if r.URL.Query().Has("fresh") {
+		mangaImages.drop(mangaImageKey(dctx.ExtensionPackageName, urls[pageNumber-1]))
+	}
 	data, ct, err := fetchMangaImage(ctx, client, dctx.ExtensionPackageName, urls[pageNumber-1])
 	if err != nil {
 		http.Error(w, "fetching image failed", http.StatusBadGateway)
 		return
 	}
 
-	// Read ahead: the next pages, and past the last one the next chapter's first pages, so turning
-	// into the next chapter doesn't wait on the source for its page list and first image.
 	end := pageNumber + readAhead
 	prefetchMangaImages(client, dctx.ExtensionPackageName, urls[pageNumber:min(end, len(urls))])
 	if end > len(urls) {
@@ -245,8 +246,6 @@ func (h *ContentHandler) servePage(w http.ResponseWriter, r *http.Request, chapt
 	_, _ = w.Write(data)
 }
 
-// prefetchChapter warms a chapter's page list and first pages in the background, for a client that
-// knows which chapter comes next.
 func (h *ContentHandler) prefetchChapter(w http.ResponseWriter, _ *http.Request, chapterID int64) {
 	go h.warmChapter(chapterID, chapterPrefetchPages)
 	w.WriteHeader(http.StatusNoContent)
@@ -258,8 +257,28 @@ const readAhead = 3
 // chapterPrefetchPages is how many of a chapter's first pages the prefetch endpoint warms.
 const chapterPrefetchPages = 6
 
+// warmed records chapters whose next chapter was warmed, since every page request near the end asks again.
+var warmed sync.Map // chapter id -> time.Time
+
+const warmEvery = 10 * time.Minute
+
+func sweepWarmed() {
+	warmed.Range(func(k, v any) bool {
+		if time.Since(v.(time.Time)) >= warmEvery {
+			warmed.Delete(k)
+		}
+		return true
+	})
+}
+
 // warmNextChapter warms the first pages of the chapter after chapterID, as the reader nears its end.
 func (h *ContentHandler) warmNextChapter(chapterID int64, pages int) {
+	if v, loaded := warmed.LoadOrStore(chapterID, time.Now()); loaded {
+		if time.Since(v.(time.Time)) < warmEvery {
+			return
+		}
+		warmed.Store(chapterID, time.Now())
+	}
 	next, err := h.Q.GetNextChapterID(context.Background(), chapterID)
 	if err != nil {
 		return
@@ -267,8 +286,6 @@ func (h *ContentHandler) warmNextChapter(chapterID int64, pages int) {
 	h.warmChapter(next, pages)
 }
 
-// warmChapter fetches a manga chapter's page list and its first pages into the page cache, so opening it
-// doesn't wait on the source. Downloaded chapters are read from disk and need nothing.
 func (h *ContentHandler) warmChapter(chapterID int64, pages int) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
@@ -421,8 +438,7 @@ func classifyStream(rawURL string) string {
 	}
 }
 
-// verifyStreamURL returns the stream's status and Content-Type. It uses a GET:
-// some hosts answer HEAD with a body, which poisons the pooled connection.
+// Uses GET: some hosts answer HEAD with a body, poisoning the pooled connection.
 func verifyStreamURL(ctx context.Context, rawURL string, headers map[string]string) (int, string, error) {
 	u, ok := streamHTTPURL(rawURL)
 	if !ok {
@@ -540,12 +556,7 @@ func (h *ContentHandler) runProbe(ctx context.Context, chapterID int64, onStage 
 	}
 	primaryURL, primaryHeaders := info.GetStreamUrl(), info.GetHeaders()
 
-	// Try the primary stream URL first, then fall back through the other
-	// sources the extension returned. Extractors routinely hand back a broken
-	// primary URL alongside a dozen working alternates (a flaky host, a
-	// mapper entry missing its `url`, etc.); playback already picks among
-	// GetSources() for quality, so the probe should not fail the episode when
-	// only the primary is bad.
+	// Extractors often return a broken primary URL, so fall back through the others.
 	type streamCandidate struct {
 		url     string
 		headers map[string]string
@@ -644,7 +655,7 @@ func hlsContentCheck(ctx context.Context, rawURL string, headers map[string]stri
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		abs := resolveMaybeRelative(resp.Request.URL, line)
+		abs := resolveRef(resp.Request.URL, line)
 		if strings.Contains(strings.ToLower(abs), ".m3u8") {
 			nested = append(nested, abs)
 			continue
@@ -749,9 +760,7 @@ const (
 	tsSyncScanLimit = 64 << 10
 )
 
-// unwrapDisguisedSegment handles hosts that serve MPEG-TS segments as images
-// (a small PNG followed by the stream), which players reject: it drops the
-// prefix and relabels the body as video/mp2t. Real images are left alone.
+// Some hosts prefix TS segments with a PNG, which players reject.
 func unwrapDisguisedSegment(resp *http.Response) {
 	br := bufio.NewReaderSize(resp.Body, tsSyncScanLimit+3*tsPacketSize)
 	head, _ := br.Peek(tsSyncScanLimit + 3*tsPacketSize)
@@ -772,8 +781,6 @@ func unwrapDisguisedSegment(resp *http.Response) {
 	}
 }
 
-// tsStart returns the offset of the first of three consecutive TS packets in
-// the first tsSyncScanLimit bytes of data, or -1.
 func tsStart(data []byte) int {
 	for i := 0; i < tsSyncScanLimit && i+2*tsPacketSize < len(data); i++ {
 		if data[i] == tsSyncByte && data[i+tsPacketSize] == tsSyncByte && data[i+2*tsPacketSize] == tsSyncByte {
@@ -795,8 +802,7 @@ func (h *ContentHandler) writeSegment(w http.ResponseWriter, r *http.Request, ke
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(resp.StatusCode)
 
-	// Deliver bytes immediately. The cache limit limits retained memory, never
-	// the response body: large segments must still reach the player in full.
+	// The cache limit caps retained memory, never the response body.
 	controller := http.NewResponseController(w)
 	var cached []byte
 	var delivered int64
@@ -831,8 +837,7 @@ func (h *ContentHandler) writeSegment(w http.ResponseWriter, r *http.Request, ke
 			return
 		}
 		if readErr != nil {
-			// An interrupted upstream response must not look complete or enter
-			// the cache. net/http closes the stream so the player can retry it.
+			// A cut-off upstream must not look complete or be cached; aborting lets the player retry.
 			panic(http.ErrAbortHandler)
 		}
 	}
@@ -892,8 +897,7 @@ func perSegmentTag(t string) bool {
 		strings.HasPrefix(t, "#EXT-X-BYTERANGE")
 }
 
-// hasContentSegments reports whether any segment survives the ad filter. Some
-// hosts store the whole episode on ad CDNs, so filtering would empty the playlist.
+// hasContentSegments reports whether any segment survives the ad filter; some hosts serve whole episodes from ad CDNs.
 func hasContentSegments(body []byte, base *url.URL) bool {
 	for _, line := range strings.Split(string(body), "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -974,8 +978,6 @@ func resolveRef(base *url.URL, ref string) string {
 	}
 	return ref
 }
-
-func resolveMaybeRelative(base *url.URL, ref string) string { return resolveRef(base, ref) }
 
 func proxiedRef(abs, hdrParam string) string {
 	u := base64.RawURLEncoding.EncodeToString([]byte(abs))
@@ -1390,11 +1392,7 @@ func streamLoopbackPort(port string) bool {
 	return err == nil && n >= 1024 && !reservedLoopbackPorts[port]
 }
 
-// streamHTTPURL is publicHTTPURL for video/HLS/DASH targets. Some anime extensions
-// hand back URLs pointing at their own in-sandbox HLS proxy on a loopback
-// ephemeral port (e.g. http://127.0.0.1:45221/pl/1); that endpoint is trusted and
-// reachable, so loopback is allowed for it while every other private range and our
-// own service ports stay blocked.
+// Admits loopback for extensions' in-sandbox HLS proxies; other ranges stay blocked.
 func streamHTTPURL(raw string) (*url.URL, bool) {
 	if u, ok := publicHTTPURL(raw); ok {
 		return u, true
@@ -1503,9 +1501,6 @@ func imageContentType(name string) string {
 	}
 }
 
-// serveZipEntry reads a single page directly out of a CBZ/ZIP or CBR/RAR
-// archive without extracting it to disk. Returns false if the entry
-// couldn't be served, so the caller can fall through to other page sources.
 func serveZipEntry(w http.ResponseWriter, archivePath, entryName string) bool {
 	return localsource.ServeArchiveEntry(w, func(name string, size int64) {
 		w.Header().Set("Content-Type", imageContentType(name))
@@ -1513,5 +1508,3 @@ func serveZipEntry(w http.ResponseWriter, archivePath, entryName string) bool {
 		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 	}, archivePath, entryName)
 }
-
-var _ = sql.ErrNoRows

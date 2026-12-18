@@ -163,8 +163,6 @@ type pairResponse struct {
 	Token string `json:"token"`
 }
 
-// acceptPairing spends a pairing code and returns a fresh token for the new peer. host is where the request
-// came from, used with the caller's port to dial it back.
 func (e *Engine) acceptPairing(ctx context.Context, req pairRequest, host string) (string, error) {
 	if req.Node == "" || req.Node == e.node {
 		return "", errors.New("invalid peer node")
@@ -188,6 +186,9 @@ func (e *Engine) acceptPairing(ctx context.Context, req pairRequest, host string
 	_, err := e.db.ExecContext(ctx, `INSERT INTO sync_peers (node, name, token_hash, dial_token, address) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(node) DO UPDATE SET name = excluded.name, token_hash = excluded.token_hash,
 		dial_token = excluded.dial_token, address = excluded.address`, req.Node, req.Name, hashSecret(token), req.Token, address)
+	if err == nil {
+		e.Wake()
+	}
 	return token, err
 }
 
@@ -279,8 +280,6 @@ func (e *Engine) Connect(ctx context.Context, client *http.Client, address, code
 	return e.ConnectTo(ctx, client, address, code, "")
 }
 
-// ConnectTo pairs only if the instance at address is node, the one a preview showed; "" skips the check.
-// DefaultSyncPort is where pairing is served unless sync_addr says otherwise.
 const DefaultSyncPort = "6008"
 
 // peerAddress accepts what people type: a bare host, host:port or a full URL, and returns scheme://host:port.
@@ -306,8 +305,7 @@ func (e *Engine) ConnectTo(ctx context.Context, client *http.Client, address, co
 	return e.ConnectAny(ctx, client, address, nil, code, node)
 }
 
-// ConnectAny is ConnectTo for a device known by several addresses, like the ones in a QR code: it pairs at the
-// first that answers. Only that one gets the code, since pairing spends it.
+// ConnectAny pairs at the first address that answers; only it gets the code.
 func (e *Engine) ConnectAny(ctx context.Context, client *http.Client, address string, addresses []string, code, node string) (string, error) {
 	if !e.Named() {
 		return "", ErrUnnamed
@@ -342,6 +340,9 @@ func (e *Engine) ConnectAny(ctx context.Context, client *http.Client, address st
 	_, err = e.db.ExecContext(ctx, `INSERT INTO sync_peers (node, name, address, dial_token, token_hash) VALUES (?, ?, ?, ?, ?)
 		ON CONFLICT(node) DO UPDATE SET name = excluded.name, address = excluded.address, dial_token = excluded.dial_token,
 		token_hash = excluded.token_hash`, resp.Node, resp.Name, address, resp.Token, hashSecret(back))
+	if err == nil {
+		e.Wake()
+	}
 	return resp.Node, err
 }
 

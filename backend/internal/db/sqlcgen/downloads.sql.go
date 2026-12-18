@@ -12,16 +12,28 @@ import (
 	"time"
 )
 
-const claimQueuedDownload = `-- name: ClaimQueuedDownload :execrows
-UPDATE downloads SET status = 'downloading', progress = 0 WHERE id = ? AND status = 'queued'
+const claimNextQueuedDownload = `-- name: ClaimNextQueuedDownload :one
+UPDATE downloads SET status = 'downloading', progress = 0
+WHERE id = (SELECT id FROM downloads WHERE status = 'queued' ORDER BY position LIMIT 1)
+RETURNING id, chapter_id, status, progress, downloaded_bytes, bytes_per_sec, position, error, created_at, completed_at
 `
 
-func (q *Queries) ClaimQueuedDownload(ctx context.Context, id int64) (int64, error) {
-	result, err := q.db.ExecContext(ctx, claimQueuedDownload, id)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+func (q *Queries) ClaimNextQueuedDownload(ctx context.Context) (Download, error) {
+	row := q.db.QueryRowContext(ctx, claimNextQueuedDownload)
+	var i Download
+	err := row.Scan(
+		&i.ID,
+		&i.ChapterID,
+		&i.Status,
+		&i.Progress,
+		&i.DownloadedBytes,
+		&i.BytesPerSec,
+		&i.Position,
+		&i.Error,
+		&i.CreatedAt,
+		&i.CompletedAt,
+	)
+	return i, err
 }
 
 const clearDownloads = `-- name: ClearDownloads :exec
@@ -81,8 +93,7 @@ type CountDownloadedChaptersByMediaIDsRow struct {
 	DownloadCount int64 `json:"download_count"`
 }
 
-// Requires actual current file presence, not just a job row that once said
-// "done" -- otherwise deleted/relocated downloads stay counted forever.
+// Counts files actually present, so deleted or moved downloads stop counting.
 func (q *Queries) CountDownloadedChaptersByMediaIDs(ctx context.Context, mediaIds []int64) ([]CountDownloadedChaptersByMediaIDsRow, error) {
 	query := countDownloadedChaptersByMediaIDs
 	var queryParams []interface{}
@@ -200,8 +211,7 @@ RETURNING id, chapter_id, status, progress, downloaded_bytes, bytes_per_sec, pos
 `
 
 // No row when the chapter is already queued, downloading, or downloaded.
-// Files on record, whatever the download history says: a new download would
-// replace (and, failing, used to delete) the copy already there.
+// Files on record block it whatever the history says, since a new download would replace them.
 func (q *Queries) EnqueueDownload(ctx context.Context, chapterID int64) (Download, error) {
 	row := q.db.QueryRowContext(ctx, enqueueDownload, chapterID)
 	var i Download
@@ -333,14 +343,17 @@ func (q *Queries) GetQueuedDownloadByChapter(ctx context.Context, chapterID int6
 	return i, err
 }
 
-const listAllDownloads = `-- name: ListAllDownloads :many
-SELECT d.id, d.chapter_id, d.status, d.progress, d.downloaded_bytes, d.bytes_per_sec, d.position, d.error, d.created_at, d.completed_at, c.media_id AS media_id FROM downloads d JOIN chapters c ON c.id = d.chapter_id ORDER BY
+const listDownloadsWithRecentDone = `-- name: ListDownloadsWithRecentDone :many
+SELECT d.id, d.chapter_id, d.status, d.progress, d.downloaded_bytes, d.bytes_per_sec, d.position, d.error, d.created_at, d.completed_at, c.media_id AS media_id FROM downloads d JOIN chapters c ON c.id = d.chapter_id
+WHERE d.status != 'done'
+   OR d.id IN (SELECT id FROM downloads WHERE status = 'done' ORDER BY completed_at DESC LIMIT ?1)
+ORDER BY
   CASE d.status WHEN 'downloading' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END,
   d.position,
   d.created_at DESC
 `
 
-type ListAllDownloadsRow struct {
+type ListDownloadsWithRecentDoneRow struct {
 	ID              int64           `json:"id"`
 	ChapterID       int64           `json:"chapter_id"`
 	Status          string          `json:"status"`
@@ -354,15 +367,16 @@ type ListAllDownloadsRow struct {
 	MediaID         int64           `json:"media_id"`
 }
 
-func (q *Queries) ListAllDownloads(ctx context.Context) ([]ListAllDownloadsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listAllDownloads)
+// A negative done_limit returns every finished download.
+func (q *Queries) ListDownloadsWithRecentDone(ctx context.Context, doneLimit int64) ([]ListDownloadsWithRecentDoneRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDownloadsWithRecentDone, doneLimit)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []ListAllDownloadsRow{}
+	items := []ListDownloadsWithRecentDoneRow{}
 	for rows.Next() {
-		var i ListAllDownloadsRow
+		var i ListDownloadsWithRecentDoneRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.ChapterID,

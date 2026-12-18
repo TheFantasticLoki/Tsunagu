@@ -52,8 +52,7 @@ class NovelPlugin(
         } catch (e: ExecutionException) {
             throw e.cause ?: e
         } catch (e: InterruptedException) {
-            // The call was abandoned. Stop the script too, or a plugin stuck in a loop keeps its thread busy and
-            // every later call to it queues up behind that.
+            // Stop the script too, or a looping plugin blocks every later call.
             future.cancel(false)
             try {
                 context.interrupt(java.time.Duration.ofSeconds(5))
@@ -115,10 +114,7 @@ class NovelPlugin(
         toValueList(callMethod("popularNovels", pageNo, defaultOptionsValue())).map(::toNovelItem)
     }
 
-    // Plugins destructure `filters.<key>.value` assuming the host passes back
-    // their own declared filter defaults (LNReader's app does this by cloning
-    // `plugin.filters`) - passing a bare `{}` leaves every key undefined and
-    // throws inside the plugin's own code the moment it reads e.g. `filters.sort.value`.
+    // Plugins read filters.<key>.value, so a bare {} throws inside them.
     private fun defaultOptionsValue(): Value =
         defaultOptionsBuilder.execute(pluginValue)
 

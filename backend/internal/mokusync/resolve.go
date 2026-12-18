@@ -21,8 +21,7 @@ const (
 type resolveState struct {
 	mu     sync.Mutex
 	failed map[string]time.Time
-	// Inserted-row count at the last pending pass. Only a new title, chapter or folder can let a
-	// pending value apply, so an unchanged count skips the pass.
+	// Only new inserted rows can unblock pending values, so an unchanged count skips.
 	rows int64
 }
 
@@ -89,8 +88,6 @@ func pendingTargets(ctx context.Context, q querier) ([]target, error) {
 	return out, rows.Err()
 }
 
-// ResolveMissing fetches library titles that have synced values but no rows here, a batch at a time.
-// Other titles wait until opened, so a fresh phone doesn't fetch a whole reading history at once.
 func (e *Engine) ResolveMissing(ctx context.Context, r Resolver) (int, error) {
 	targets, err := pendingTargets(ctx, e.db)
 	if err != nil {
@@ -131,8 +128,6 @@ func (e *Engine) ResolveMissing(ctx context.Context, r Resolver) (int, error) {
 	}
 	resolved := 0
 	now := time.Now()
-	// fetch asks the resolver for one source entry, remembering failures so a source that keeps failing
-	// is retried only after resolveBackoff.
 	fetch := func(k string, p []string) error {
 		if err := r.Resolve(ctx, p[0], p[1]); err != nil {
 			if ctx.Err() != nil {
@@ -159,8 +154,6 @@ func (e *Engine) ResolveMissing(ctx context.Context, r Resolver) (int, error) {
 		if backingOff(k) {
 			continue
 		}
-		// The title's key names the source it was first added from; any of its sources will do. Without
-		// an installed extension the fetch can only fail; ExtensionsChanged retries once one is installed.
 		candidates, err := titleSourceKeys(ctx, e.db, k)
 		if err != nil {
 			return resolved, err
@@ -180,9 +173,6 @@ func (e *Engine) ResolveMissing(ctx context.Context, r Resolver) (int, error) {
 		}
 	}
 
-	// A source another device made active arrives here by its identity alone, without chapters, so the
-	// title's chapter list would stay empty until someone refreshed it. Its chapters are fetched like a
-	// missing title's.
 	unfetched, err := activeSourcesWithoutChapters(ctx, e.db, resolveBatch)
 	if err != nil {
 		return resolved, err
@@ -207,8 +197,6 @@ func (e *Engine) ResolveMissing(ctx context.Context, r Resolver) (int, error) {
 	return resolved, nil
 }
 
-// activeSourcesWithoutChapters lists, as source keys, the active sources of library titles whose chapters
-// have never been fetched.
 func activeSourcesWithoutChapters(ctx context.Context, q querier, limit int) ([]string, error) {
 	rows, err := q.QueryContext(ctx, `SELECT s.package_name || char(31) || s.external_id FROM media m
 		JOIN media_sources s ON s.media_id = m.id AND s.priority = 0
