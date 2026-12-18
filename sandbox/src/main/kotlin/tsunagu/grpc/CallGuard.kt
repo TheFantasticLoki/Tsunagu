@@ -15,16 +15,6 @@ import java.util.concurrent.TimeUnit
 
 private val logger = KotlinLogging.logger {}
 
-/**
- * Stops extension work the server has given up on.
- *
- * Extension code runs on gRPC's worker threads and nothing used to stop it when the server's deadline passed or
- * the caller went away, so a source stuck in a loop (a regex backtracking over an unexpected page, a parser
- * spinning on a Cloudflare or error page) kept a core busy forever, and each new look at a title from it added
- * another. When a call is cancelled this interrupts its thread, which ends `runBlocking`, coroutine waits and
- * interruptible I/O. Pure CPU loops ignore interrupts, so [Watchdog] measures what abandoned calls keep burning,
- * names the extension in the log and, if [onRunaway] is set, gives up on the process.
- */
 class CallGuard(private val watchdog: Watchdog) : ServerInterceptor {
 
     override fun <Req, Resp> interceptCall(
@@ -53,9 +43,7 @@ class CallGuard(private val watchdog: Watchdog) : ServerInterceptor {
     }
 
     class Watchdog(
-        /** How long an abandoned call may keep burning CPU before it counts as a runaway. */
         private val graceNanos: Long = TimeUnit.SECONDS.toNanos(30),
-        /** How long a runaway may go on before [onRunaway] runs. */
         private val limitNanos: Long = TimeUnit.MINUTES.toNanos(2),
         private val onRunaway: ((Runaway) -> Unit)? = null,
         private val nanoTime: () -> Long = System::nanoTime,
@@ -72,7 +60,6 @@ class CallGuard(private val watchdog: Watchdog) : ServerInterceptor {
         private val threads = ManagementFactory.getThreadMXBean()
         private val active = ConcurrentHashMap.newKeySet<Active>()
 
-        /** When the last call finished, by [nanoTime]; 0 before any has. */
         @Volatile var lastFinishedAt = 0L
             private set
         private val direct = Executor { it.run() }
@@ -104,7 +91,6 @@ class CallGuard(private val watchdog: Watchdog) : ServerInterceptor {
             }
         }
 
-        /** Checks abandoned calls once; [start] runs this every few seconds. */
         fun check() {
             val now = nanoTime()
             for (a in active) {

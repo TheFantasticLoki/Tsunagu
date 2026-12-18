@@ -45,8 +45,6 @@ func b2i(b bool) int64 {
 	return 0
 }
 
-// Import adds a Mihon backup to the library through q, row by row. ImportDB
-// is the faster and safer choice when a database handle is available.
 func Import(ctx context.Context, q *sqlcgen.Queries, b *mihonpb.Backup) (ImportResult, error) {
 	return importWith(ctx, b, func(fn func(*sqlcgen.Queries) error) error { return fn(q) })
 }
@@ -54,11 +52,7 @@ func Import(ctx context.Context, q *sqlcgen.Queries, b *mihonpb.Backup) (ImportR
 // importBatch is how many titles ImportDB commits at a time.
 const importBatch = 25
 
-// ImportDB adds a Mihon backup to the library in transactions of
-// importBatch titles. A title is never left half imported (some chapters
-// but not its progress), it is much faster than a commit per row, and other
-// writers get a turn between batches. On an error, batches already
-// committed stay.
+// ImportDB imports in batched transactions so no title is left half imported.
 func ImportDB(ctx context.Context, db *sql.DB, b *mihonpb.Backup) (ImportResult, error) {
 	q := sqlcgen.New(db)
 	return importWith(ctx, b, func(fn func(*sqlcgen.Queries) error) error {
@@ -74,8 +68,6 @@ func ImportDB(ctx context.Context, db *sql.DB, b *mihonpb.Backup) (ImportResult,
 	})
 }
 
-// importWith runs the import, handing each unit of work (the categories,
-// then each batch of titles) to inTx.
 func importWith(ctx context.Context, b *mihonpb.Backup, inTx func(func(*sqlcgen.Queries) error) error) (ImportResult, error) {
 	var res ImportResult
 	var (
@@ -219,7 +211,7 @@ func importManga(ctx context.Context, q *sqlcgen.Queries, bm *mihonpb.BackupMang
 			SourceID:    source.ID,
 			ExternalID:  bc.Url,
 			Title:       nullString(bc.Name),
-			Number:      sql.NullFloat64{Float64: chapternum.Round(float64(bc.ChapterNumber)), Valid: true},
+			Number:      sql.NullFloat64{Float64: chapternum.Resolve(float64(bc.ChapterNumber), bc.Name), Valid: true},
 			UploadedAt:  sql.NullInt64{Int64: bc.DateUpload / 1000, Valid: bc.DateUpload > 0},
 			SourceOrder: sql.NullInt64{Int64: bc.SourceOrder, Valid: true},
 			Scanlator:   derefOr(bc.Scanlator, ""),
@@ -289,8 +281,7 @@ func importManga(ctx context.Context, q *sqlcgen.Queries, bm *mihonpb.BackupMang
 	return nil
 }
 
-// Looks up by external_id — NULL extension_id never conflicts in SQLite, so
-// UpsertMediaDetails's ON CONFLICT can't dedupe local rows.
+// NULL extension_id never conflicts in SQLite, so dedupe local rows by external_id.
 func upsertLocalMedia(ctx context.Context, q *sqlcgen.Queries, contentType string, bm *mihonpb.BackupManga) (sqlcgen.Medium, error) {
 	existing, err := q.GetLocalMediaByExternalID(ctx, bm.Url)
 	if err == nil {

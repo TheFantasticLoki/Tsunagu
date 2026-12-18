@@ -8,6 +8,7 @@ import (
 	"crypto/sha1"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -80,7 +81,7 @@ func New(q *sqlcgen.Queries, sc *sandbox.SupervisedClient, mediaDir, downloadsDi
 		mediaDir:     mediaDir,
 		downloadsDir: downloadsDir,
 		imageFormat:  imageFormat,
-		pollInterval: 2 * time.Second,
+		pollInterval: 30 * time.Second,
 		workers:      2,
 		wakeCh:       make(chan struct{}, 1),
 		stopCh:       make(chan struct{}),
@@ -114,56 +115,59 @@ func (m *Manager) Wake() {
 
 func (m *Manager) workerLoop() {
 	defer m.wg.Done()
+	// Everything that queues a job calls Wake; the tick only backs that up.
 	ticker := time.NewTicker(m.pollInterval)
 	defer ticker.Stop()
 	for {
+		m.drain()
 		select {
 		case <-m.stopCh:
 			return
 		case <-ticker.C:
-			if !m.IsPaused() {
-				m.processOne()
-			}
 		case <-m.wakeCh:
-			if !m.IsPaused() {
-				m.processOne()
-			}
 		}
 	}
 }
 
-func (m *Manager) processOne() {
-	ctx := context.Background()
+func (m *Manager) drain() {
+	for !m.IsPaused() {
+		select {
+		case <-m.stopCh:
+			return
+		default:
+		}
+		if !m.processOne() {
+			return
+		}
+	}
+}
+
+// processOne runs the next queued job, if any, and reports whether it took one.
+func (m *Manager) processOne() bool {
 	m.moveMu.RLock()
 	defer m.moveMu.RUnlock()
 	m.runningMu.Lock()
 	moving := m.moving
 	m.runningMu.Unlock()
 	if moving {
-		return
+		return false
 	}
 
-	jobs, err := m.q.ListQueuedDownloads(ctx)
+	job, err := m.q.ClaimNextQueuedDownload(context.Background())
 	if err != nil {
-		log.Printf("download: list queued failed: %v", err)
-		return
+		if !errors.Is(err, sql.ErrNoRows) {
+			log.Printf("download: claiming the next job failed: %v", err)
+		}
+		return false
 	}
-	if len(jobs) == 0 {
-		return
-	}
-	job := jobs[0]
+	// More may be queued, so an idle worker should look too.
+	m.Wake()
+	m.run(job)
+	return true
+}
 
-	// Workers race on the same queue; only the one whose UPDATE flips the row
-	// from 'queued' may run it.
-	claimed, err := m.q.ClaimQueuedDownload(ctx, job.ID)
-	if err != nil {
-		log.Printf("download: claim job %d failed: %v", job.ID, err)
-		return
-	}
-	if claimed == 0 {
-		return
-	}
-
+func (m *Manager) run(job sqlcgen.Download) {
+	ctx := context.Background()
 	jobCtx, cancel := context.WithCancel(m.baseCtx)
 	run := &runningJob{cancel: cancel, done: make(chan struct{})}
 	m.runningMu.Lock()
@@ -188,12 +192,10 @@ func (m *Manager) processOne() {
 		close(run.done)
 	}()
 
-	err = m.runJob(jobCtx, job.ID, job.ChapterID)
+	err := m.runJob(jobCtx, job.ID, job.ChapterID)
 	if jobCtx.Err() != nil {
 		m.discardPartial(job.ChapterID)
 		if m.baseCtx.Err() != nil || requeue() {
-			// Shutting down: the next start requeues it. Interrupted by a
-			// downloads move: the move requeues it when done.
 			log.Printf("download: job %d (chapter %d) interrupted by shutdown; will resume on next start", job.ID, job.ChapterID)
 			return
 		}
@@ -226,9 +228,7 @@ func (m *Manager) runJob(ctx context.Context, jobID, chapterID int64) error {
 		return fmt.Errorf("resolving chapter context: %w", titles.ErrNoSource)
 	}
 	dctx := candidates[0]
-	// A chapter with files on record is never downloaded over: the new copy
-	// would replace a good one. Enqueue refuses these too; this catches a
-	// retried job whose chapter was downloaded some other way meanwhile.
+	// Never download over a chapter with files on record.
 	if has, err := m.hasLocalContent(ctx, chapterID, dctx.ContentType); err != nil {
 		return err
 	} else if has {
@@ -246,8 +246,6 @@ func (m *Manager) runJob(ctx context.Context, jobID, chapterID int64) error {
 	var firstErr error
 	for i, f := range candidates {
 		if i > 0 {
-			// What the failed source left behind is staging only; the next source starts clean.
-			m.discardPartialAt(f)
 			log.Printf("download: chapter %d: %v; trying %s", chapterID, firstErr, f.ExtensionPackageName)
 		}
 		err := m.downloadFrom(ctx, jobID, client, f)
@@ -255,6 +253,8 @@ func (m *Manager) runJob(ctx context.Context, jobID, chapterID int64) error {
 			m.serving().Worked(chapterID, f)
 			return nil
 		}
+		// A failed source leaves only staging, and each source stages in its own folder.
+		m.discardPartialAt(f)
 		if ctx.Err() != nil {
 			return err
 		}
@@ -292,14 +292,6 @@ func folderSegment(primary, fallback string) string {
 		return name
 	}
 	return safeSegment(fallback)
-}
-
-func extensionFolderName(pkg string) string {
-	return folderSegment(pkg, pkg)
-}
-
-func titleFolderName(title, fallbackID string) string {
-	return folderSegment(title, fallbackID)
 }
 
 func (m *Manager) DownloadsDir() string {
@@ -342,8 +334,8 @@ func (m *Manager) buildChapterDir(dctx sqlcgen.GetChapterDownloadContextRow) str
 	return filepath.Join(
 		m.DownloadsDir(),
 		contentTypeDir(dctx.ContentType),
-		extensionFolderName(dctx.ExtensionPackageName),
-		titleFolderName(dctx.LibraryTitle, dctx.SourceEntryID),
+		folderSegment(dctx.ExtensionPackageName, dctx.ExtensionPackageName),
+		folderSegment(dctx.LibraryTitle, dctx.SourceEntryID),
 		name,
 	)
 }
@@ -409,16 +401,11 @@ func (m *Manager) downloadManga(ctx context.Context, jobID int64, client *sandbo
 	if err := commitStage(stage, chapterDir); err != nil {
 		return err
 	}
+	paths := make([]string, len(files))
 	for i, fileName := range files {
-		if err := m.q.UpsertMangaPage(ctx, sqlcgen.UpsertMangaPageParams{
-			ChapterID:  dctx.ChapterID,
-			PageNumber: int64(i + 1),
-			LocalPath:  sql.NullString{String: filepath.Join(chapterDir, fileName), Valid: true},
-		}); err != nil {
-			return fmt.Errorf("recording page %d: %w", i+1, err)
-		}
+		paths[i] = filepath.Join(chapterDir, fileName)
 	}
-	return nil
+	return m.recordPages(ctx, dctx.ChapterID, paths)
 }
 
 func (m *Manager) downloadMangaCBZ(ctx context.Context, jobID int64, client *sandbox.Client, dctx sqlcgen.GetChapterDownloadContextRow, urls []string) error {
@@ -448,8 +435,6 @@ func (m *Manager) downloadMangaCBZ(ctx context.Context, jobID int64, client *san
 
 		entryName := fmt.Sprintf("%03d%s", i+1, extFromContentType(img.GetContentType()))
 		entries[i] = entryName
-		// Images are already compressed formats, so deflating them again just
-		// burns CPU for no space savings; store them uncompressed instead.
 		w, err := zw.CreateHeader(&zip.FileHeader{Name: entryName, Method: zip.Store})
 		if err == nil {
 			_, err = w.Write(img.GetData())
@@ -484,17 +469,27 @@ func (m *Manager) downloadMangaCBZ(ctx context.Context, jobID int64, client *san
 		return fmt.Errorf("finalizing archive: %w", err)
 	}
 
+	paths := make([]string, len(entries))
 	for i, entryName := range entries {
-		if err := m.q.UpsertMangaPage(ctx, sqlcgen.UpsertMangaPageParams{
-			ChapterID:  dctx.ChapterID,
-			PageNumber: int64(i + 1),
-			LocalPath:  sql.NullString{String: localsource.ZipPagePath(archivePath, entryName), Valid: true},
-		}); err != nil {
-			return fmt.Errorf("recording page %d: %w", i+1, err)
-		}
+		paths[i] = localsource.ZipPagePath(archivePath, entryName)
 	}
+	return m.recordPages(ctx, dctx.ChapterID, paths)
+}
 
-	return nil
+// All or none, so a half-recorded chapter never passes for downloaded on a retry.
+func (m *Manager) recordPages(ctx context.Context, chapterID int64, paths []string) error {
+	return m.inTx(ctx, func(q *sqlcgen.Queries) error {
+		for i, p := range paths {
+			if err := q.UpsertMangaPage(ctx, sqlcgen.UpsertMangaPageParams{
+				ChapterID:  chapterID,
+				PageNumber: int64(i + 1),
+				LocalPath:  sql.NullString{String: p, Valid: true},
+			}); err != nil {
+				return fmt.Errorf("recording page %d: %w", i+1, err)
+			}
+		}
+		return nil
+	})
 }
 
 func (m *Manager) downloadNovel(ctx context.Context, jobID int64, client *sandbox.Client, dctx sqlcgen.GetChapterDownloadContextRow) error {
@@ -694,8 +689,7 @@ func (m *Manager) downloadAnime(ctx context.Context, jobID int64, client *sandbo
 		"-fflags", "+genpts+igndts+discardcorrupt",
 		"-err_detect", "ignore_err",
 	)
-	// Without it a stalled connection blocks ffmpeg forever; -reconnect only
-	// helps once a read has failed. Microseconds.
+	// Microseconds; without it a stalled connection blocks ffmpeg forever.
 	inputArgs = append(inputArgs, "-rw_timeout", strconv.FormatInt(int64(outbound.IdleRead/time.Microsecond), 10))
 	inputArgs = append(inputArgs, "-i", streamURL)
 
@@ -1071,8 +1065,6 @@ func (m *Manager) Reorder(ctx context.Context, chapterID int64, newPosition int6
 	return nil
 }
 
-// DeleteChapters cancels any in-flight download for each chapter, removes its
-// files and drops its download rows.
 func (m *Manager) DeleteChapters(ctx context.Context, chapterIDs []int64) error {
 	if len(chapterIDs) == 0 {
 		return nil
@@ -1188,9 +1180,7 @@ func (m *Manager) DeleteChapterFiles(ctx context.Context, chapterID int64) error
 	return nil
 }
 
-// discardPartial removes what a failed or cancelled job left behind: only its
-// staging folder and unfinished archive. The chapter's final folder and its
-// rows are never touched, so a copy that was already there survives.
+// discardPartial removes only the job's staging folder and unfinished archive.
 func (m *Manager) discardPartial(chapterID int64) {
 	dctx, err := m.serving().Current(context.Background(), chapterID)
 	if err != nil {
@@ -1225,9 +1215,6 @@ func newStage(chapterDir string) (string, error) {
 	return stage, nil
 }
 
-// commitStage moves a complete download into place. Whatever was at
-// chapterDir has no rows (enqueue refuses chapters that do), so it is a
-// leftover and is replaced.
 func commitStage(stage, chapterDir string) error {
 	if err := os.RemoveAll(chapterDir); err != nil {
 		return fmt.Errorf("replacing %s: %w", chapterDir, err)

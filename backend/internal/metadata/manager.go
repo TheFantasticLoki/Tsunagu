@@ -67,10 +67,6 @@ func (m *Manager) AutoEnrich(ctx context.Context, mediaID int64) error {
 	return nil
 }
 
-// tryMatch searches for a match and applies it if confident enough. The
-// returned outcome tells the caller whether to record a "no match" cooldown
-// (so the same title isn't re-searched every run) or to stop the batch
-// entirely on a rate limit, rather than hammering every remaining title.
 func (m *Manager) tryMatch(ctx context.Context, media sqlcgen.Medium) (matchOutcome, error) {
 	best, score, err := m.findMatch(ctx, media)
 	if err != nil {
@@ -88,13 +84,8 @@ func (m *Manager) tryMatch(ctx context.Context, media sqlcgen.Medium) (matchOutc
 	return matchOutcomeMatched, nil
 }
 
-// maxSearches caps how many of a title's names are searched for one match, since each search waits
-// its turn under the provider's rate limit.
 const maxSearches = 3
 
-// findMatch searches the default provider for a title under each name its sources call it, up to
-// maxSearches distinct ones, and returns the candidate closest to any of those names. It stops at the
-// first name that finds a confident match.
 func (m *Manager) findMatch(ctx context.Context, media sqlcgen.Medium) (Candidate, float64, error) {
 	names := []string{media.Title}
 	if rows, err := m.q.ListTitleNames(ctx, media.ID); err == nil {
@@ -177,8 +168,6 @@ func (m *Manager) EnrichLibrary(ctx context.Context) {
 	m.recordMissingNames(ctx)
 }
 
-// recordMissingNames fetches the names of matches made before names were kept, so searching and
-// duplicate detection know every name a matched title goes by.
 func (m *Manager) recordMissingNames(ctx context.Context) {
 	links, err := m.q.ListMetadataLinksWithoutNames(ctx, DefaultProvider)
 	if err != nil || len(links) == 0 {
@@ -297,15 +286,28 @@ func (m *Manager) Link(ctx context.Context, mediaID int64) (*sqlcgen.MetadataLin
 	return &link, nil
 }
 
-var malCache sync.Map
+// malCache expires so a relinked tracker or metadata match is picked up.
+var malCache sync.Map // media id -> malEntry
+
+type malEntry struct {
+	id int
+	at time.Time
+}
+
+const malCacheTTL = time.Hour
+
+func rememberMal(mediaID int64, id int) {
+	malCache.Store(mediaID, malEntry{id, time.Now()})
+}
+
 var malGroup singleflight.Group
 
 // malWait caps how long a caller waits for a (possibly live, rate-limited) MAL lookup.
 const malWait = 400 * time.Millisecond
 
 func (m *Manager) MalID(ctx context.Context, mediaID int64) (int, error) {
-	if v, ok := malCache.Load(mediaID); ok {
-		return v.(int), nil
+	if v, ok := malCache.Load(mediaID); ok && time.Since(v.(malEntry).at) < malCacheTTL {
+		return v.(malEntry).id, nil
 	}
 
 	key := strconv.FormatInt(mediaID, 10)
@@ -350,7 +352,7 @@ func (m *Manager) fetchMalID(ctx context.Context, mediaID int64) (int, error) {
 					id = id[i+1:]
 				}
 				if n, err := strconv.Atoi(id); err == nil && n > 0 {
-					malCache.Store(mediaID, n)
+					rememberMal(mediaID, n)
 					return n, nil
 				}
 			case "anilist":
@@ -372,7 +374,7 @@ func (m *Manager) fetchMalID(ctx context.Context, mediaID int64) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	malCache.Store(mediaID, mal)
+	rememberMal(mediaID, mal)
 	return mal, nil
 }
 
