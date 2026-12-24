@@ -224,6 +224,7 @@ func toTrackerLibraryEntry(e tracker.LibraryEntry) *model.TrackerLibraryEntry {
 		Title:       e.Title,
 		Status:      e.RemoteStatus,
 		StatusValue: int32(e.Status),
+		Synonyms:    e.Synonyms,
 		Progress:    e.Progress,
 		Score:       e.Score,
 	}
@@ -234,6 +235,13 @@ func toTrackerLibraryEntry(e tracker.LibraryEntry) *model.TrackerLibraryEntry {
 	if e.TitleEnglish != "" {
 		v := e.TitleEnglish
 		m.TitleEnglish = &v
+	}
+	if e.TitleNative != "" {
+		v := e.TitleNative
+		m.TitleNative = &v
+	}
+	if m.Synonyms == nil {
+		m.Synonyms = []string{}
 	}
 	if u := proxyImageURL(e.CoverURL); u != "" {
 		m.CoverURL = &u
