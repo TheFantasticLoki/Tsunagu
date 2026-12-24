@@ -1,7 +1,6 @@
 package tracker
 
 import (
-	"context"
 	"slices"
 	"testing"
 )
@@ -25,11 +24,8 @@ type mangaOnly struct{ *MAL }
 
 func (mangaOnly) ContentTypes() []string { return []string{"manga"} }
 
-type lister struct{ *MAL }
-
-func (lister) ListLibrary(context.Context, Auth, string, []Status) ([]LibraryEntry, error) {
-	return nil, nil
-}
+// noLister hides every method that isn't part of Service.
+type noLister struct{ Service }
 
 func TestCapabilities(t *testing.T) {
 	mal := NewMAL(MALConfig{})
@@ -39,13 +35,12 @@ func TestCapabilities(t *testing.T) {
 	if got := ContentTypes(mangaOnly{mal}); !slices.Equal(got, []string{"manga"}) {
 		t.Errorf("ContentTyper content types = %v", got)
 	}
-	if _, ok := Service(mal).(LibraryLister); ok {
-		t.Error("MAL can't list a library yet, so it shouldn't be a LibraryLister")
+	for _, s := range []Service{mal, NewAniList("")} {
+		if _, ok := s.(LibraryLister); !ok {
+			t.Errorf("%s should be a LibraryLister", s.Name())
+		}
 	}
-	if _, ok := Service(NewAniList("")).(LibraryLister); !ok {
-		t.Error("AniList should be a LibraryLister")
-	}
-	if _, ok := Service(lister{mal}).(LibraryLister); !ok {
-		t.Error("lister should be a LibraryLister")
+	if _, ok := Service(noLister{mal}).(LibraryLister); ok {
+		t.Error("a tracker without ListLibrary shouldn't be a LibraryLister")
 	}
 }
