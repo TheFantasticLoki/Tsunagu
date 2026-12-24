@@ -228,6 +228,10 @@ func Start(opts Options) (*Server, error) {
 		ClientID:     cfg.MALClientID,
 		ClientSecret: cfg.MALClientSecret,
 		CallbackURL:  strings.TrimRight(cfg.PublicURL, "/") + "/api/tracker/mal/callback",
+	}, tracker.MangaBakaConfig{
+		ClientID:     cfg.MangaBakaClientID,
+		ClientSecret: cfg.MangaBakaClientSecret,
+		CallbackURL:  strings.TrimRight(cfg.PublicURL, "/") + "/api/tracker/mangabaka/callback",
 	})
 	metadataMgr := metadata.NewManager(conn, q)
 	syncer.SetEnricher(metadataMgr)
@@ -379,16 +383,18 @@ func Start(opts Options) (*Server, error) {
 	mux.Handle("/api/backups/import-file", &rest.BackupImportHandler{Q: q, DB: conn, Cfg: store, Rerank: func() { s.goBG(func() { _ = cfMgr.RecomputeAll(life) }) }})
 	mux.Handle("/api/backups/restore-file", &rest.DatabaseRestoreHandler{Cfg: store})
 	mux.Handle("/api/extensions/install-file", &rest.ExtensionUploadHandler{Sy: syncer, Sc: supervised})
-	mux.HandleFunc("/api/tracker/mal/callback", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		info, err := trackerMgr.OAuthCallback(r.Context(), "mal", r.URL.Query())
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte("<h2>MyAnimeList connection failed</h2><p>" + html.EscapeString(err.Error()) + "</p>"))
-			return
-		}
-		_, _ = w.Write([]byte("<h2>Connected to MyAnimeList as " + html.EscapeString(info.Username) + "</h2><p>You can close this tab.</p>"))
-	})
+	for key, name := range map[string]string{"mal": "MyAnimeList", "mangabaka": "MangaBaka"} {
+		mux.HandleFunc("/api/tracker/"+key+"/callback", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			info, err := trackerMgr.OAuthCallback(r.Context(), key, r.URL.Query())
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte("<h2>" + name + " connection failed</h2><p>" + html.EscapeString(err.Error()) + "</p>"))
+				return
+			}
+			_, _ = w.Write([]byte("<h2>Connected to " + name + " as " + html.EscapeString(info.Username) + "</h2><p>You can close this tab.</p>"))
+		})
+	}
 	authMgr := auth.New(q)
 	syncEngine, err := mokusync.Open(context.Background(), conn)
 	if err != nil {

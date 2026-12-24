@@ -96,23 +96,24 @@ func randToken(n int) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-func (m *MAL) sweep() {
+// Drops logins older than 15 minutes, keeping at most 64; the caller holds the lock.
+func sweepPKCE(pkce map[string]pkceEntry) {
 	cut := time.Now().Add(-15 * time.Minute)
-	for k, e := range m.pkce {
+	for k, e := range pkce {
 		if e.at.Before(cut) {
-			delete(m.pkce, k)
+			delete(pkce, k)
 		}
 	}
 
-	for len(m.pkce) > 64 {
+	for len(pkce) > 64 {
 		var oldestK string
 		var oldestT time.Time
-		for k, e := range m.pkce {
+		for k, e := range pkce {
 			if oldestK == "" || e.at.Before(oldestT) {
 				oldestK, oldestT = k, e.at
 			}
 		}
-		delete(m.pkce, oldestK)
+		delete(pkce, oldestK)
 	}
 }
 
@@ -124,7 +125,7 @@ func (m *MAL) AuthURL() string {
 	verifier := randToken(64)
 
 	m.mu.Lock()
-	m.sweep()
+	sweepPKCE(m.pkce)
 	m.pkce[state] = pkceEntry{verifier: verifier, at: time.Now()}
 	m.mu.Unlock()
 
@@ -590,9 +591,11 @@ func parseMALDate(s string) *time.Time {
 	return nil
 }
 
-func firstNonEmpty(a, b string) string {
-	if a != "" {
-		return a
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
 	}
-	return b
+	return ""
 }

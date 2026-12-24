@@ -35,12 +35,28 @@ func TestCapabilities(t *testing.T) {
 	if got := ContentTypes(mangaOnly{mal}); !slices.Equal(got, []string{"manga"}) {
 		t.Errorf("ContentTyper content types = %v", got)
 	}
-	for _, s := range []Service{mal, NewAniList("")} {
+	if got := ContentTypes(NewMangaBaka(MangaBakaConfig{})); !slices.Equal(got, []string{"manga", "novel"}) {
+		t.Errorf("MangaBaka content types = %v", got)
+	}
+	for _, s := range []Service{mal, NewAniList(""), NewMangaBaka(MangaBakaConfig{})} {
 		if _, ok := s.(LibraryLister); !ok {
 			t.Errorf("%s should be a LibraryLister", s.Name())
 		}
 	}
 	if _, ok := Service(noLister{mal}).(LibraryLister); ok {
 		t.Error("a tracker without ListLibrary shouldn't be a LibraryLister")
+	}
+}
+
+func TestManagerName(t *testing.T) {
+	m := NewManager(nil, "", MALConfig{}, MangaBakaConfig{})
+	for key, want := range map[string]string{"mangabaka": "MangaBaka", " MAL ": "MyAnimeList", "anilist": "AniList", "kitsu": "kitsu"} {
+		if got := m.Name(key); got != want {
+			t.Errorf("Name(%q) = %q, want %q", key, got, want)
+		}
+	}
+	var none *Manager
+	if none.Name("mal") != "mal" {
+		t.Error("a nil manager should fall back to the key")
 	}
 }

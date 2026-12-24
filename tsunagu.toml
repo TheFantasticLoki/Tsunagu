@@ -59,6 +59,12 @@ idle_timeout_minutes = 15
 # MyAnimeList OAuth client secret (PKCE flow leaves this empty).  [FULL_RESTART]
 # mal_client_secret = ""
 
+# MangaBaka OAuth client id. Leave empty to sign in with a personal access token.  [FULL_RESTART]
+# mangabaka_client_id = ""
+
+# MangaBaka OAuth client secret (PKCE flow leaves this empty).  [FULL_RESTART]
+# mangabaka_client_secret = ""
+
 # Loopback address the extension sandbox listens on.  [FULL_RESTART]
 sandbox_addr = "localhost:50051"
 

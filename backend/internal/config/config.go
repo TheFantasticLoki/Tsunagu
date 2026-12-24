@@ -34,20 +34,22 @@ type Config struct {
 	AllowedOrigins    string
 	PprofAddr         string
 
-	NovelEnabled         bool
-	MetadataBackfill     bool
-	IdleTimeoutMin       int
-	TrackerPollHours     int
-	BackupIntervalHours  int
-	BackupRetentionCount int
-	PublicURL            string
-	AniListClientID      string
-	MALClientID          string
-	MALClientSecret      string
-	CloudflareSolverMode string
-	CloudflareSolverURL  string
-	ContentFilterLevel   string
-	MangaDownloadFormat  string
+	NovelEnabled          bool
+	MetadataBackfill      bool
+	IdleTimeoutMin        int
+	TrackerPollHours      int
+	BackupIntervalHours   int
+	BackupRetentionCount  int
+	PublicURL             string
+	AniListClientID       string
+	MALClientID           string
+	MALClientSecret       string
+	MangaBakaClientID     string
+	MangaBakaClientSecret string
+	CloudflareSolverMode  string
+	CloudflareSolverURL   string
+	ContentFilterLevel    string
+	MangaDownloadFormat   string
 
 	// Env-overridden keys with their file values, so overrides are never saved.
 	envOverrides map[string]envOverride

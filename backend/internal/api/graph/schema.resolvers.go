@@ -1408,7 +1408,7 @@ func (r *mutationResolver) CreateTrackerStub(ctx context.Context, trackerKey str
 	var row sqlcgen.Medium
 	if err == sql.ErrNoRows {
 		row, err = r.Q.CreateSourcelessMedia(ctx, sqlcgen.CreateSourcelessMediaParams{
-			ExtensionName: trackerStubLabel(key),
+			ExtensionName: r.Tk.Name(key),
 			ExternalID:    externalID,
 			ContentType:   ct,
 			Title:         name,

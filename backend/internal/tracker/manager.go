@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,9 +29,9 @@ type MALConfig struct {
 	CallbackURL  string
 }
 
-func NewManager(q *sqlcgen.Queries, anilistClientID string, mal MALConfig) *Manager {
+func NewManager(q *sqlcgen.Queries, anilistClientID string, mal MALConfig, mangabaka MangaBakaConfig) *Manager {
 	m := &Manager{q: q, services: map[string]Service{}}
-	for _, s := range []Service{NewAniList(anilistClientID), NewMAL(mal)} {
+	for _, s := range []Service{NewAniList(anilistClientID), NewMAL(mal), NewMangaBaka(mangabaka)} {
 		m.services[s.Key()] = s
 		m.order = append(m.order, s.Key())
 	}
@@ -133,6 +134,16 @@ func (m *Manager) finishLogin(ctx context.Context, key string, auth Auth) (Info,
 		}
 	}
 	return Info{}, fmt.Errorf("tracker %q vanished after login", key)
+}
+
+// Name falls back to the key for a tracker this server doesn't have.
+func (m *Manager) Name(key string) string {
+	if m != nil {
+		if svc, ok := m.services[strings.ToLower(strings.TrimSpace(key))]; ok {
+			return svc.Name()
+		}
+	}
+	return strings.TrimSpace(key)
 }
 
 func (m *Manager) Logout(ctx context.Context, key string) error {
