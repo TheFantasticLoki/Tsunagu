@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -367,10 +368,30 @@ func (s mbSeries) names() mbNames {
 	lang := func(l string) func(mbTitle) bool {
 		return func(t mbTitle) bool { return strings.EqualFold(t.Language, l) }
 	}
+	// Compare base languages: original_language can be "zh-Hans-CN" where titles say "zh".
+	base := orig
+	if i := strings.IndexByte(base, '-'); i > 0 {
+		base = base[:i]
+	}
+	isNative := func(latin bool) func(mbTitle) bool {
+		return func(t mbTitle) bool {
+			l := strings.ToLower(t.Language)
+			if strings.HasSuffix(l, "-latn") != latin || !slices.Contains(t.Traits, "native") {
+				return false
+			}
+			return base == "" || strings.HasPrefix(l, base)
+		}
+	}
 	n := mbNames{english: pick(lang("en"))}
-	if orig != "" {
-		n.native = pick(lang(orig))
-		n.romaji = pick(lang(orig + "-Latn"))
+	n.native = pick(isNative(false))
+	n.romaji = pick(isNative(true))
+	if base != "" && base != "en" {
+		if n.native == "" {
+			n.native = pick(lang(base))
+		}
+		if n.romaji == "" {
+			n.romaji = pick(lang(base + "-Latn"))
+		}
 	}
 	n.main = firstNonEmpty(n.english, n.romaji, n.native)
 	if n.main == "" && len(s.Titles) > 0 {

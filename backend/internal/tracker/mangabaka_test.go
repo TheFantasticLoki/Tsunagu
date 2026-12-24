@@ -139,6 +139,23 @@ func TestMangaBakaNames(t *testing.T) {
 	if !slices.Equal(n.synonyms, want) {
 		t.Errorf("synonyms = %q, want English and romanized first, no repeats: %q", n.synonyms, want)
 	}
+	// MangaBaka gives some original languages in full, like zh-Hans-CN, while titles say zh.
+	var zh mbSeries
+	_ = json.Unmarshal([]byte(`{"id":9,"original_language":"zh-Hans-CN","titles":[
+		{"language":"en","traits":[],"is_primary":true,"title":"After Opening My Eyes"},
+		{"language":"zh-Latn","traits":["native"],"is_primary":true,"title":"Zheng Yan Hou"},
+		{"language":"zh","traits":["native"],"is_primary":true,"title":"睁眼后"}]}`), &zh)
+	if zn := zh.names(); zn.native != "睁眼后" || zn.romaji != "Zheng Yan Hou" {
+		t.Errorf("zh-Hans-CN names = %+v", zn)
+	}
+	// English originals have no native title, even with a Korean translation listed.
+	var oel mbSeries
+	_ = json.Unmarshal([]byte(`{"id":10,"original_language":"en","titles":[
+		{"language":"ko","traits":[],"is_primary":true,"title":"끝이 아닌 시작"},
+		{"language":"en","traits":["official"],"is_primary":true,"title":"The Beginning After the End"}]}`), &oel)
+	if on := oel.names(); on.native != "" || on.main != "The Beginning After the End" {
+		t.Errorf("English original names = %+v", on)
+	}
 	if s.TotalChapters != 201 || s.coverURL() != "https://cdn.mangabaka.org/plain/w480/x.jpg" {
 		t.Errorf("chapters %d cover %q", s.TotalChapters, s.coverURL())
 	}
