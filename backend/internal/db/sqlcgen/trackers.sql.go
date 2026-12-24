@@ -11,6 +11,23 @@ import (
 	"strings"
 )
 
+const countOtherTrackerLinks = `-- name: CountOtherTrackerLinks :one
+SELECT COUNT(*) FROM tracker_links WHERE tracker_account_id = ? AND external_tracker_id = ? AND media_id != ?
+`
+
+type CountOtherTrackerLinksParams struct {
+	TrackerAccountID  int64  `json:"tracker_account_id"`
+	ExternalTrackerID string `json:"external_tracker_id"`
+	MediaID           int64  `json:"media_id"`
+}
+
+func (q *Queries) CountOtherTrackerLinks(ctx context.Context, arg CountOtherTrackerLinksParams) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countOtherTrackerLinks, arg.TrackerAccountID, arg.ExternalTrackerID, arg.MediaID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const deleteTrackerAccountByType = `-- name: DeleteTrackerAccountByType :exec
 DELETE FROM tracker_accounts WHERE tracker_type = ?
 `

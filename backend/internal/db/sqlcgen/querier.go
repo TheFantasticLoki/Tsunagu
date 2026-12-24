@@ -37,6 +37,7 @@ type Querier interface {
 	CountDownloadedPagesByChapterIDs(ctx context.Context, chapterIds []int64) ([]CountDownloadedPagesByChapterIDsRow, error)
 	CountDownloadsByStatus(ctx context.Context) ([]CountDownloadsByStatusRow, error)
 	CountExtensions(ctx context.Context, arg CountExtensionsParams) (int64, error)
+	CountOtherTrackerLinks(ctx context.Context, arg CountOtherTrackerLinksParams) (int64, error)
 	// A chapter number is read once any scanlator's release of it is.
 	CountUnreadChaptersByMediaIDs(ctx context.Context, mediaIds []int64) ([]CountUnreadChaptersByMediaIDsRow, error)
 	CreateChapter(ctx context.Context, arg CreateChapterParams) (Chapter, error)

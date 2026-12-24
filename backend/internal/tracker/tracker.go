@@ -78,6 +78,8 @@ type Track struct {
 	StartedAt       *time.Time
 	FinishedAt      *time.Time
 	Private         bool
+	// Old remote id after a tracker merge; the link follows unless the new id is taken.
+	MovedFrom string
 }
 
 type SearchResult struct {

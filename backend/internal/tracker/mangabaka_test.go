@@ -80,6 +80,8 @@ func (f *fakeMangaBaka) serve(t *testing.T) *httptest.Server {
 			write(map[string]any{"data": rows, "pagination": map[string]any{"next": next}})
 		case strings.HasPrefix(r.URL.Path, "/v1/series/search"):
 			write(map[string]any{"data": []any{soloLeveling(1, "manhwa")}})
+		case r.URL.Path == "/v1/series/8":
+			write(map[string]any{"data": map[string]any{"id": 8, "state": "merged", "merged_with": 1}})
 		case strings.HasPrefix(r.URL.Path, "/v1/series/"):
 			write(map[string]any{"data": soloLeveling(1, "manhwa")})
 		case strings.HasPrefix(r.URL.Path, "/v1/my/library/"):
@@ -305,5 +307,27 @@ func TestMangaBakaSearch(t *testing.T) {
 	}
 	if !strings.Contains(f.calls[0], "type=novel") {
 		t.Errorf("novel search should filter by type: %s", f.calls[0])
+	}
+}
+
+func TestMangaBakaFollowsMergedSeries(t *testing.T) {
+	m, f := newTestMangaBaka(t)
+	ctx := context.Background()
+	a := Auth{AccessToken: "mb-tok"}
+	got, err := m.Refresh(ctx, a, Track{RemoteID: "8", URL: mbURL(8)})
+	if err != nil || got.RemoteID != "1" || got.MovedFrom != "8" || got.LibraryID != "10" || got.URL != mbURL(1) {
+		t.Fatalf("refresh of a merged series = %+v %v", got, err)
+	}
+	if tr, err := m.Bind(ctx, a, "8"); err != nil || tr.RemoteID != "1" || tr.MovedFrom != "" {
+		t.Errorf("bind to a merged series = %+v %v", tr, err)
+	}
+	if _, err := m.Push(ctx, a, Track{RemoteID: "8", Status: StatusReading, LastChapterRead: 13}); err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(f.calls, func(c string) bool { return strings.HasPrefix(c, "POST /v1/my/library/8") }) {
+		t.Errorf("never write to a merged page: %v", f.calls)
+	}
+	if f.entries["1"]["progress_chapter"] != 13.0 {
+		t.Errorf("survivor entry = %v", f.entries["1"])
 	}
 }

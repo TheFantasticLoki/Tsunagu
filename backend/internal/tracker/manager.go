@@ -390,6 +390,20 @@ func (m *Manager) pushLocalProgress(ctx context.Context, svc Service, auth Auth,
 }
 
 func (m *Manager) persist(ctx context.Context, mediaID, accountID int64, t Track) (sqlcgen.TrackerLink, error) {
+	if t.MovedFrom != "" {
+		taken, err := m.q.CountOtherTrackerLinks(ctx, sqlcgen.CountOtherTrackerLinksParams{TrackerAccountID: accountID, ExternalTrackerID: t.RemoteID, MediaID: mediaID})
+		if err != nil || taken > 0 {
+			// Two titles on one remote entry would push over each other, so keep the old id.
+			log.Printf("tracker: media %d stays on %s: merged into %s, which another title links", mediaID, t.MovedFrom, t.RemoteID)
+			t.RemoteID = t.MovedFrom
+			links, _ := m.q.ListTrackerLinksByMedia(ctx, mediaID)
+			for _, l := range links {
+				if l.TrackerAccountID == accountID {
+					t.Title, t.URL = l.TrackerTitle, l.RemoteUrl
+				}
+			}
+		}
+	}
 	return m.q.UpsertTrackerLink(ctx, sqlcgen.UpsertTrackerLinkParams{
 		MediaID:           mediaID,
 		TrackerAccountID:  accountID,

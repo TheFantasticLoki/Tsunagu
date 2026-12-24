@@ -46,6 +46,9 @@ SELECT * FROM tracker_links WHERE id = ?;
 -- name: ListTrackerLinksByMedia :many
 SELECT * FROM tracker_links WHERE media_id = ?;
 
+-- name: CountOtherTrackerLinks :one
+SELECT COUNT(*) FROM tracker_links WHERE tracker_account_id = ? AND external_tracker_id = ? AND media_id != ?;
+
 -- name: DeleteTrackerLink :exec
 DELETE FROM tracker_links WHERE id = ?;
 

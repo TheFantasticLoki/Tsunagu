@@ -615,6 +615,37 @@ func (m *MangaBaka) series(ctx context.Context, token string, id int64) (mbSerie
 	return out.Data, err
 }
 
+// MangaBaka retires a duplicate page by pointing merged_with at the page that survives.
+func (m *MangaBaka) liveSeries(ctx context.Context, token string, id int64) (s mbSeries, moved bool, err error) {
+	s, err = m.series(ctx, token, id)
+	for hops := 0; err == nil && s.MergedWith != nil && *s.MergedWith != id && hops < 3; hops++ {
+		id, moved = *s.MergedWith, true
+		s, err = m.series(ctx, token, id)
+		s.ID = id
+	}
+	return s, moved, err
+}
+
+// t's library entry; without one, a merged page moves t to the surviving series.
+func (m *MangaBaka) current(ctx context.Context, token string, t Track) (Track, *mbEntry, error) {
+	id, err := mbSeriesID(t.RemoteID)
+	if err != nil {
+		return Track{}, nil, err
+	}
+	e, err := m.entry(ctx, token, id)
+	if err != nil || e != nil {
+		return t, e, err
+	}
+	s, moved, err := m.liveSeries(ctx, token, id)
+	if err != nil || !moved {
+		return t, nil, nil
+	}
+	t.MovedFrom, t.RemoteID = t.RemoteID, strconv.FormatInt(s.ID, 10)
+	t.Title, t.URL, t.TotalChapters = s.names().main, mbURL(s.ID), int(s.TotalChapters)
+	e, err = m.entry(ctx, token, s.ID)
+	return t, e, err
+}
+
 // entry is the user's library entry for a series, or nil when it isn't in their library.
 func (m *MangaBaka) entry(ctx context.Context, token string, id int64) (*mbEntry, error) {
 	var out struct {
@@ -658,25 +689,24 @@ func (m *MangaBaka) Bind(ctx context.Context, a Auth, remoteID string) (Track, e
 	if err != nil {
 		return Track{}, err
 	}
-	s, err := m.series(ctx, a.AccessToken, id)
+	s, moved, err := m.liveSeries(ctx, a.AccessToken, id)
 	if err != nil {
 		return Track{}, err
+	}
+	if moved {
+		id = s.ID
 	}
 	e, err := m.entry(ctx, a.AccessToken, id)
 	if err != nil {
 		return Track{}, err
 	}
-	t := Track{RemoteID: remoteID, Title: s.names().main, URL: mbURL(id), TotalChapters: int(s.TotalChapters)}
+	t := Track{RemoteID: strconv.FormatInt(id, 10), Title: s.names().main, URL: mbURL(id), TotalChapters: int(s.TotalChapters)}
 	return withEntry(t, e), nil
 }
 
 // Only the entry changes between syncs, so the series isn't fetched again.
 func (m *MangaBaka) Refresh(ctx context.Context, a Auth, t Track) (Track, error) {
-	id, err := mbSeriesID(t.RemoteID)
-	if err != nil {
-		return Track{}, err
-	}
-	e, err := m.entry(ctx, a.AccessToken, id)
+	t, e, err := m.current(ctx, a.AccessToken, t)
 	if err != nil {
 		return Track{}, err
 	}
@@ -685,15 +715,11 @@ func (m *MangaBaka) Refresh(ctx context.Context, a Auth, t Track) (Track, error)
 
 // PATCHes only what changed: PUT would wipe notes, and "considering" has to survive.
 func (m *MangaBaka) Push(ctx context.Context, a Auth, t Track) (Track, error) {
-	id, err := mbSeriesID(t.RemoteID)
+	t, cur, err := m.current(ctx, a.AccessToken, t)
 	if err != nil {
 		return Track{}, err
 	}
-	cur, err := m.entry(ctx, a.AccessToken, id)
-	if err != nil {
-		return Track{}, err
-	}
-	path := fmt.Sprintf("/v1/my/library/%d", id)
+	path := "/v1/my/library/" + t.RemoteID
 	rating := func() any {
 		if r := int(t.Score + 0.5); r > 0 {
 			return r
